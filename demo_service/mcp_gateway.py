@@ -1,0 +1,148 @@
+"""MCP tools for the resettable 360-like demo world.
+
+The agent uses the official MCP client even when the server runs in the same
+process. This keeps the tool boundary visible in traces without requiring a
+second process for the live demonstration. The separately served HTTP endpoint
+registers only read tools; the in-process runtime retains the write tool behind
+its approval gate.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from mcp import Client
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from .world import DemoWorld
+
+
+AMBIGUOUS_COMMIT = "AMBIGUOUS_COMMIT"
+
+
+class MCPToolError(RuntimeError):
+    """A tool returned an MCP error result."""
+
+    def __init__(self, tool_name: str, message: str) -> None:
+        self.tool_name = tool_name
+        self.message = message
+        super().__init__(f"{tool_name}: {message}")
+
+
+class AmbiguousToolOutcome(MCPToolError):
+    """The caller does not know whether a side effect was committed."""
+
+
+class MCPGateway:
+    """Expose selected DemoWorld operations as typed MCP tools."""
+
+    def __init__(self, world: DemoWorld, *, allow_writes: bool = False) -> None:
+        self.world = world
+        self.allow_writes = allow_writes
+        self.server = MCPServer(
+            "Synthetic 360 services",
+            description=(
+                "Synthetic mail, files and calendar for an agent demo."
+                if allow_writes
+                else "Read-only synthetic mail, files and calendar for an agent demo."
+            ),
+        )
+        self._register_tools()
+
+    def _register_tools(self) -> None:
+        world = self.world
+        server = self.server
+
+        @server.tool(
+            description="Search the current user's mail. Returns messages newest first."
+        )
+        def search_mail(query: str) -> list[dict[str, Any]]:
+            return world.search_mail(query)
+
+        @server.tool(
+            description="Search the current user's files. Returns titles and short excerpts."
+        )
+        def search_files(query: str) -> list[dict[str, Any]]:
+            return world.search_files(query)
+
+        @server.tool(
+            description="Read one file by its ID after finding it in search results."
+        )
+        def read_file(file_id: str) -> dict[str, Any]:
+            try:
+                return world.read_file(file_id)
+            except KeyError as error:
+                raise ToolError(str(error)) from error
+
+        @server.tool(
+            description=(
+                "Find a calendar event by the operation ID used when creating it. "
+                "Use this to reconcile an uncertain result before retrying."
+            )
+        )
+        def calendar_find_by_operation_id(
+            operation_id: str,
+        ) -> dict[str, Any] | None:
+            return world.event_by_key(operation_id)
+
+        if not self.allow_writes:
+            return
+
+        @server.tool(
+            description=(
+                "Create a calendar event. Reuse the same operation ID on retries; "
+                "the service then returns the original event. The optional "
+                "timeout_after_commit flag is only for the demo fault injector."
+            )
+        )
+        def calendar_create_event(
+            title: str,
+            start_at: str,
+            end_at: str,
+            attendees: list[str],
+            operation_id: str | None = None,
+            timeout_after_commit: bool = False,
+        ) -> dict[str, Any]:
+            try:
+                return world.create_event(
+                    title=title,
+                    start_at=start_at,
+                    end_at=end_at,
+                    attendees=attendees,
+                    idempotency_key=operation_id,
+                    timeout_after_commit=timeout_after_commit,
+                )
+            except TimeoutError as error:
+                # MCP reports tool failures as CallToolResult(is_error=True). A
+                # stable marker lets the caller distinguish an uncertain write
+                # from a definitive rejection and reconcile before retrying.
+                raise ToolError(f"{AMBIGUOUS_COMMIT}: {error}") from error
+            except ValueError as error:
+                raise ToolError(str(error)) from error
+
+    async def call(self, name: str, args: dict[str, Any]) -> Any:
+        """Call a tool through MCP and return its plain JSON-compatible value."""
+        async with Client(self.server) as client:
+            result = await client.call_tool(name, args)
+
+        if result.is_error:
+            message = "\n".join(
+                block.text for block in result.content if block.type == "text"
+            ) or "Unknown MCP tool error"
+            error_type = (
+                AmbiguousToolOutcome if AMBIGUOUS_COMMIT in message else MCPToolError
+            )
+            raise error_type(name, message)
+
+        payload = result.structured_content
+        if payload is None:
+            return None
+        if set(payload) == {"result"}:
+            return payload["result"]
+        return payload
+
+    def sync_call(self, name: str, args: dict[str, Any]) -> Any:
+        """Synchronous adapter for the demo's agent loop and eval runner."""
+        return asyncio.run(self.call(name, args))
