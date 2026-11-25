@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import ssl
 import sqlite3
 import threading
 import time
@@ -15,6 +16,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import truststore
+
+from .credentials import get_openai_api_key
 from .mcp_gateway import AmbiguousToolOutcome, MCPGateway, MCPToolError
 from .world import DemoWorld
 
@@ -93,6 +97,12 @@ search_mail, search_files и read_file. Если есть несколько в�
 подготовь предложение. До явного подтверждения пользователя никаких изменений
 в сервисах быть не должно.
 
+Если пользователь спрашивает о содержимом файла, найди файл через search_files
+и прочитай его через read_file: фрагмента из поиска недостаточно для ответа.
+В summary укажи [id] каждого источника, на котором основан ответ; в
+proposal.source_ids перечисли те же источники. Не указывай источник, который
+не был получен через инструмент.
+
 Когда соберёшь факты, верни только JSON без markdown:
 {"summary":"Краткий ответ со ссылками [id], без просьбы подтвердить действие", "proposal":
 {"title":"Название встречи", "start_at":"ISO 8601 с +03:00",
@@ -112,11 +122,11 @@ class OpenAIResponses:
     """Small HTTP client for the Responses API; no third-party SDK is needed."""
 
     def __init__(self) -> None:
-        self.api_key = os.environ.get("OPENAI_API_KEY", "")
+        self.api_key = get_openai_api_key()
         self.model = os.environ.get("OPENAI_MODEL", "gpt-5.4-mini")
         self.base_url = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
         if not self.api_key:
-            raise ModelError("Для облачного режима задайте OPENAI_API_KEY")
+            raise ModelError("Для облачного режима настройте OPENAI_API_KEY или .env.local")
 
     def create(self, input_items: list[dict[str, Any]]) -> dict[str, Any]:
         deadline = getattr(self, "deadline", time.monotonic() + MAX_MODEL_SECONDS)
@@ -147,11 +157,14 @@ class OpenAIResponses:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=min(30, max(1, remaining))) as response:
+            with urllib.request.urlopen(
+                request,
+                timeout=min(30, max(1, remaining)),
+                context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT),
+            ) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
-            body = error.read(2000).decode("utf-8", errors="replace")
-            raise ModelError(f"OpenAI API: HTTP {error.code}: {body}") from error
+            raise ModelError(f"OpenAI API: HTTP {error.code}") from error
         except urllib.error.URLError as error:
             raise ModelError(f"OpenAI API недоступен: {error.reason}") from error
 

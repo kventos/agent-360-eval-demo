@@ -12,7 +12,7 @@ UV_CACHE_DIR=demo_service/.uv-cache uv pip install --python demo_service/.venv/b
 demo_service/.venv/bin/python -m demo_service.server
 ```
 
-Откройте <http://127.0.0.1:8765>. Для режима с моделью задайте `OPENAI_API_KEY` перед запуском сервера; модель по умолчанию — `gpt-5.4-mini`.
+Откройте <http://127.0.0.1:8765>. Для режима с моделью сервис использует `OPENAI_API_KEY` из окружения или локального `.env.local` в корне проекта; модель по умолчанию — `gpt-5.4-mini`. Файл `.env.local` исключён из Git.
 
 Проверки:
 

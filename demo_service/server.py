@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from .credentials import has_openai_api_key
 from .runtime import AgentRuntime
 
 
@@ -68,7 +69,7 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     self.wfile.write(raw)
                 elif path == "/api/config":
                     self._json(200, {
-                        "cloud_available": bool(os.environ.get("OPENAI_API_KEY")),
+                        "cloud_available": has_openai_api_key(),
                         "model": os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"),
                         "sample_prompt": DEFAULT_PROMPT,
                     })

@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .uv-cache/
 .env
+.env.local
 demo_service/data/
 *.sqlite3
 *.sqlite3-shm
