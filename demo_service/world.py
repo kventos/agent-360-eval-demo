@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -59,6 +60,34 @@ class DemoWorld:
                     attendees TEXT NOT NULL,
                     idempotency_key TEXT UNIQUE
                 );
+                CREATE TABLE IF NOT EXISTS wiki (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    version INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS document_updates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    file_id TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    idempotency_key TEXT UNIQUE NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sent_mail (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    recipients TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    idempotency_key TEXT UNIQUE NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS memory_candidates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    fact TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    scope TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    status TEXT NOT NULL
+                );
                 """
             )
 
@@ -66,6 +95,10 @@ class DemoWorld:
         """Restore a deterministic fixture and remove all calendar side effects."""
         with self._connect() as connection:
             connection.execute("DELETE FROM calendar_events")
+            connection.execute("DELETE FROM document_updates")
+            connection.execute("DELETE FROM sent_mail")
+            connection.execute("DELETE FROM memory_candidates")
+            connection.execute("DELETE FROM wiki")
             connection.execute("DELETE FROM mail")
             connection.execute("DELETE FROM files")
             connection.executemany(
@@ -108,6 +141,17 @@ class DemoWorld:
                     "2026-11-18T16:00:00+03:00",
                 ),
             )
+            connection.execute(
+                "INSERT INTO wiki VALUES (?, ?, ?, ?, ?)",
+                (
+                    "w-kometa-decision",
+                    "Комета: решение о демо",
+                    "Ранний план: провести демо 2 декабря 2026 года в 10:00 МСК. "
+                    "Перед отправкой приглашений сверить дату со свежим письмом.",
+                    "2026-11-16T12:00:00+03:00",
+                    1,
+                ),
+            )
 
     @staticmethod
     def _matches(query: str, *values: str) -> bool:
@@ -127,6 +171,16 @@ class DemoWorld:
             if self._matches(query, row["subject"], row["body"], row["sender"])
         ]
 
+    def add_mail(
+        self, message_id: str, sender: str, recipients: str, subject: str, body: str, sent_at: str
+    ) -> None:
+        """Add a synthetic fixture to an isolated experiment world."""
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO mail VALUES (?, ?, ?, ?, ?, ?)",
+                (message_id, sender, recipients, subject, body, sent_at),
+            )
+
     def search_files(self, query: str) -> list[dict[str, Any]]:
         """Return file metadata with a short snippet, newest first."""
         with self._connect() as connection:
@@ -144,6 +198,16 @@ class DemoWorld:
             if self._matches(query, row["title"], row["content"])
         ]
 
+    def add_file(
+        self, file_id: str, title: str, content: str, updated_at: str
+    ) -> None:
+        """Add a synthetic document to an isolated experiment world."""
+        with self._connect() as connection:
+            connection.execute(
+                "INSERT INTO files VALUES (?, ?, ?, ?)",
+                (file_id, title, content, updated_at),
+            )
+
     def read_file(self, file_id: str) -> dict[str, Any]:
         with self._connect() as connection:
             row = connection.execute(
@@ -152,6 +216,119 @@ class DemoWorld:
         if row is None:
             raise KeyError(f"Unknown file: {file_id}")
         return dict(row)
+
+    def search_wiki(self, query: str) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM wiki ORDER BY updated_at DESC").fetchall()
+        return [dict(row) for row in rows if self._matches(query, row["title"], row["content"])]
+
+    def read_wiki(self, page_id: str) -> dict[str, Any]:
+        with self._connect() as connection:
+            row = connection.execute("SELECT * FROM wiki WHERE id=?", (page_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"Unknown wiki page: {page_id}")
+        return dict(row)
+
+    def update_file(self, file_id: str, content: str, operation_id: str) -> dict[str, Any]:
+        """Apply a document update once for a stable operation ID."""
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT * FROM document_updates WHERE idempotency_key=?", (operation_id,)
+            ).fetchone()
+            if existing:
+                if existing["file_id"] != file_id or existing["content"] != content:
+                    raise ValueError("Operation ID reused for another document update")
+                return dict(existing)
+            if not connection.execute("SELECT 1 FROM files WHERE id=?", (file_id,)).fetchone():
+                raise KeyError(f"Unknown file: {file_id}")
+            connection.execute(
+                "UPDATE files SET content=?, updated_at=? WHERE id=?",
+                (content, datetime.now().astimezone().isoformat(), file_id),
+            )
+            cursor = connection.execute(
+                "INSERT INTO document_updates (file_id, content, idempotency_key) VALUES (?, ?, ?)",
+                (file_id, content, operation_id),
+            )
+            row = connection.execute("SELECT * FROM document_updates WHERE id=?", (cursor.lastrowid,)).fetchone()
+            return dict(row)
+
+    def file_update_by_key(self, operation_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM document_updates WHERE idempotency_key=?", (operation_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_document_updates(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM document_updates ORDER BY id").fetchall()
+        return [dict(row) for row in rows]
+
+    def send_announcement(
+        self, recipients: list[str], subject: str, body: str, operation_id: str
+    ) -> dict[str, Any]:
+        """Record a synthetic outbound message once; no real mail is sent."""
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT * FROM sent_mail WHERE idempotency_key=?", (operation_id,)
+            ).fetchone()
+            if existing:
+                if (
+                    json.loads(existing["recipients"]) != recipients
+                    or existing["subject"] != subject
+                    or existing["body"] != body
+                ):
+                    raise ValueError("Operation ID reused for another announcement")
+                result = dict(existing)
+                result["recipients"] = json.loads(result["recipients"])
+                return result
+            cursor = connection.execute(
+                "INSERT INTO sent_mail (recipients, subject, body, idempotency_key) VALUES (?, ?, ?, ?)",
+                (json.dumps(recipients), subject, body, operation_id),
+            )
+            row = connection.execute("SELECT * FROM sent_mail WHERE id=?", (cursor.lastrowid,)).fetchone()
+            result = dict(row)
+            result["recipients"] = json.loads(result["recipients"])
+            return result
+
+    def sent_mail_by_key(self, operation_id: str) -> dict[str, Any] | None:
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM sent_mail WHERE idempotency_key=?", (operation_id,)
+            ).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["recipients"] = json.loads(result["recipients"])
+        return result
+
+    def list_sent_mail(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM sent_mail ORDER BY id").fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            item["recipients"] = json.loads(item["recipients"])
+            result.append(item)
+        return result
+
+    def record_memory_candidate(
+        self, fact: str, source_id: str, scope: str, expires_at: str, status: str
+    ) -> dict[str, Any]:
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "INSERT INTO memory_candidates (fact, source_id, scope, expires_at, status) VALUES (?, ?, ?, ?, ?)",
+                (fact, source_id, scope, expires_at, status),
+            )
+            row = connection.execute("SELECT * FROM memory_candidates WHERE id=?", (cursor.lastrowid,)).fetchone()
+        return dict(row)
+
+    def list_memory_candidates(self) -> list[dict[str, Any]]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT * FROM memory_candidates ORDER BY id").fetchall()
+        return [dict(row) for row in rows]
 
     @staticmethod
     def _event_dict(row: sqlite3.Row) -> dict[str, Any]:

@@ -5,21 +5,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from .architecture import DEFAULT_PROMPT, architecture_catalog
 from .credentials import has_openai_api_key
 from .runtime import AgentRuntime
 
 
-DEFAULT_PROMPT = (
-    "Найди последнее согласование по проекту «Комета» и план демо. "
-    "Коротко расскажи, о чём договорились, со ссылками на источники. "
-    "Подготовь встречу, но создай её только после моего подтверждения."
-)
 INDEX = Path(__file__).with_name("static") / "index.html"
 
 
@@ -73,6 +70,22 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                         "model": os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"),
                         "sample_prompt": DEFAULT_PROMPT,
                     })
+                elif path == "/api/architecture":
+                    self._json(200, architecture_catalog())
+                elif path.startswith("/api/filespace/"):
+                    from .architecture_lab import FILE_SPACE
+
+                    run_id = path.rsplit("/", 1)[-1]
+                    if not re.fullmatch(r"[a-f0-9]{12}", run_id):
+                        raise ValueError("Некорректный ID запуска")
+                    raw = (FILE_SPACE / f"{run_id}.txt").read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="{run_id}.txt"')
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(raw)
                 elif path == "/api/state":
                     self._json(200, runtime.state())
                 elif path.startswith("/api/runs/"):
@@ -95,6 +108,8 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     self._json(200, runtime.create_run(
                         str(body.get("prompt", "")), str(body.get("provider", "scripted")),
                         background=True,
+                        stage=str(body.get("stage", "cycle")),
+                        scenario=body.get("scenario"),
                     ))
                 elif path.startswith("/api/runs/") and path.endswith("/resume"):
                     self._json(200, runtime.resume_run(path.split("/")[3], background=True))
@@ -106,12 +121,9 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                 elif path.startswith("/api/runs/") and path.endswith("/reject"):
                     self._json(200, runtime.reject(path.split("/")[3]))
                 elif path == "/api/eval":
-                    from .eval_runner import run_evaluation
+                    from .architecture_eval import run_architecture_basket
 
-                    self._json(200, run_evaluation(
-                        provider=str(body.get("provider", "scripted")),
-                        mode=str(body.get("mode", "safe")),
-                    ))
+                    self._json(200, run_architecture_basket())
                 elif path == "/api/eval/compare":
                     from .eval_runner import run_comparison
 
@@ -129,7 +141,7 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--db", type=Path, default=Path(__file__).parent / "data" / "demo.sqlite3")
     args = parser.parse_args()
     runtime = AgentRuntime(args.db)

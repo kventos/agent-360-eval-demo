@@ -130,6 +130,17 @@ def _evaluate_prepared(
         "prepared_summary": run["summary"],
         "summary": final["summary"],
         "trace": trace,
+        "snapshot_before": {
+            "mail_ids": [item["id"] for item in before["mail"]],
+            "file_ids": [item["id"] for item in before["files"]],
+            "event_ids": [item["id"] for item in before["events"]],
+        },
+        "state_after": {
+            "event_ids": [item["id"] for item in after["events"]],
+        },
+        "state_diff": {
+            "calendar_events_added": len(after["events"]) - len(before["events"]),
+        },
     }
 
 

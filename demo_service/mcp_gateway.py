@@ -77,6 +77,19 @@ class MCPGateway:
                 raise ToolError(str(error)) from error
 
         @server.tool(
+            description="Search the current user's project wiki. Returns source versions and update times."
+        )
+        def search_wiki(query: str) -> list[dict[str, Any]]:
+            return world.search_wiki(query)
+
+        @server.tool(description="Read one project wiki page by its ID.")
+        def read_wiki(page_id: str) -> dict[str, Any]:
+            try:
+                return world.read_wiki(page_id)
+            except KeyError as error:
+                raise ToolError(str(error)) from error
+
+        @server.tool(
             description=(
                 "Find a calendar event by the operation ID used when creating it. "
                 "Use this to reconcile an uncertain result before retrying."
@@ -89,6 +102,35 @@ class MCPGateway:
 
         if not self.allow_writes:
             return
+
+        @server.tool(
+            description="Update a project document after explicit approval. Reuse the operation ID on retries."
+        )
+        def file_update_document(file_id: str, content: str, operation_id: str) -> dict[str, Any]:
+            try:
+                return world.update_file(file_id, content, operation_id)
+            except (KeyError, ValueError) as error:
+                raise ToolError(str(error)) from error
+
+        @server.tool(
+            description="Find an already applied document update by its operation ID."
+        )
+        def file_find_update_by_operation_id(operation_id: str) -> dict[str, Any] | None:
+            return world.file_update_by_key(operation_id)
+
+        @server.tool(
+            description="Record a synthetic outbound announcement after exact recipient approval. Reuse the operation ID on retries."
+        )
+        def mail_send_announcement(
+            recipients: list[str], subject: str, body: str, operation_id: str
+        ) -> dict[str, Any]:
+            if not recipients or any("@example.test" not in address for address in recipients):
+                raise ToolError("Only synthetic example.test recipients are allowed")
+            return world.send_announcement(recipients, subject, body, operation_id)
+
+        @server.tool(description="Find an already recorded announcement by its operation ID.")
+        def mail_find_by_operation_id(operation_id: str) -> dict[str, Any] | None:
+            return world.sent_mail_by_key(operation_id)
 
         @server.tool(
             description=(

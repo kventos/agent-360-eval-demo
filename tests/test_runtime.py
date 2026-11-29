@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from demo_service.runtime import AgentRuntime, OpenAIResponses
+from demo_service.architecture import DEFAULT_PROMPT
 
 
 PROMPT = "Найди последнее согласование «Кометы» и подготовь встречу."
@@ -42,7 +43,7 @@ class AgentRuntimeTest(unittest.TestCase):
         self.assertIsNone(run["action"])
         self.assertEqual(
             [step["data"]["name"] for step in run["trace"] if step["kind"] == "tool"],
-            ["search_mail", "search_files", "read_file"],
+            ["search_mail", "search_files", "read_file", "search_wiki", "read_wiki"],
         )
 
     def test_safe_timeout_reconciles_one_calendar_event(self) -> None:
@@ -106,6 +107,37 @@ class AgentRuntimeTest(unittest.TestCase):
             resumed["action"]["result"]["id"],
             restarted.world.event_by_key(operation_id)["id"],
         )
+
+    def test_full_workflow_resumes_after_calendar_commit_without_duplicate_writes(self) -> None:
+        run = self.runtime.create_run(DEFAULT_PROMPT, stage="state")
+        self.assertEqual(run["status"], "awaiting_approval")
+        self.assertEqual(len(self.runtime.state()["document_updates"]), 0)
+        self.assertEqual(len(self.runtime.state()["sent_mail"]), 0)
+        real_call = self.runtime.gateway.sync_call
+
+        def commit_then_crash(tool: str, arguments: dict):
+            if tool != "calendar_create_event":
+                return real_call(tool, arguments)
+            self.runtime.world.create_event(
+                title=arguments["title"], start_at=arguments["start_at"],
+                end_at=arguments["end_at"], attendees=arguments["attendees"],
+                idempotency_key=arguments["operation_id"],
+            )
+            raise SystemExit("simulated process loss after calendar commit")
+
+        with patch.object(self.runtime.gateway, "sync_call", side_effect=commit_then_crash):
+            with self.assertRaises(SystemExit):
+                self.runtime.approve(run["id"], mode="safe")
+
+        restarted = AgentRuntime(self.db_path)
+        resumed = restarted.approve(run["id"], mode="safe")
+        state = restarted.state()
+        self.assertEqual(resumed["status"], "completed")
+        self.assertEqual(len(state["document_updates"]), 1)
+        self.assertEqual(len(state["events"]), 1)
+        self.assertEqual(len(state["sent_mail"]), 1)
+        self.assertEqual(len(resumed["action_steps"]), 3)
+        self.assertTrue(all(step["status"] == "completed" for step in resumed["action_steps"]))
 
     def test_rejection_leaves_calendar_unchanged(self) -> None:
         run = self._prepared_run()
@@ -245,7 +277,7 @@ class AgentRuntimeTest(unittest.TestCase):
         self.assertIsNone(resumed["action"])
         self.assertEqual(
             [step["data"]["name"] for step in resumed["trace"] if step["kind"] == "tool"],
-            ["search_mail", "search_files", "read_file"],
+            ["search_mail", "search_files", "read_file", "search_wiki", "read_wiki"],
         )
         self.assertIn("resume", [step["kind"] for step in resumed["trace"]])
 
@@ -298,7 +330,7 @@ class OpenAIResponsesHTTPTest(unittest.TestCase):
                 self.assertIs(payload["store"], False)
                 self.assertEqual(
                     [tool["name"] for tool in payload["tools"]],
-                    ["search_mail", "search_files", "read_file"],
+                    ["search_mail", "search_files", "read_file", "search_wiki", "read_wiki"],
                 )
                 self.assertTrue(all(tool["type"] == "function" for tool in payload["tools"]))
                 output_format = payload["text"]["format"]
