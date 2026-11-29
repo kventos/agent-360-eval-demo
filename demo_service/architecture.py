@@ -25,6 +25,12 @@ STAGES: tuple[dict[str, Any], ...] = (
         "components": ["Чат", "Agent Runtime", "Inference", "Состояние задачи"],
         "execution": "model",
         "scenario": {"id": "kometa", "label": "Запрос «Кометы»", "prompt": DEFAULT_PROMPT},
+        "scenarios": [
+            {"id": "kometa", "label": "Обычный запрос", "slides": [11, 12, 13, 14, 15], "prompt": DEFAULT_PROMPT},
+            {"id": "wiki_unavailable", "label": "16 · Вики не отвечает: нет прогресса", "slides": [16], "prompt": DEFAULT_PROMPT},
+            {"id": "catalog_pressure", "label": "17 · Каталог занимает контекст", "slides": [17], "prompt": DEFAULT_PROMPT},
+            {"id": "large_response", "label": "18 · Большой файл скрывает решение", "slides": [18], "prompt": DEFAULT_PROMPT},
+        ],
     },
     {
         "id": "search",

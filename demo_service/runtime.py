@@ -356,6 +356,8 @@ class AgentRuntime:
         return result
 
     def _scripted_plan(self, run_id: str) -> tuple[str, dict[str, Any]]:
+        from .cycle_problems import ProgressGuard
+
         prompt = self.get_run(run_id)["prompt"]
         if "комет" not in prompt.casefold():
             raise ModelError("Детерминированный прогон поддерживает только сценарий «Комета»")
@@ -363,15 +365,82 @@ class AgentRuntime:
             "goal": prompt,
             "selection": "Инструменты выбирает воспроизводимый сценарий харнесса, не модель",
             "available_tools": ["search_mail", "search_files", "read_file", "search_wiki", "read_wiki"],
+            "steps": [
+                "Найти последнее письмо о «Комете».",
+                "Найти и прочитать план на Диске.",
+                "Сверить раннее решение в Вики со свежим письмом.",
+                "Собрать ответ с источниками и предложить действие на подтверждение.",
+            ],
         })
+        self._trace(run_id, "cycle_step", {
+            "iteration": 0, "title": "План задачи",
+            "input_summary": prompt,
+            "decision_summary": "Харнесс разложил запрос на чтение источников и подготовку действия.",
+            "tool_summary": "Инструмент пока не вызывается",
+            "result_summary": "Почта → Диск → Вики → сводка с источниками → подтверждение.",
+            "progress_summary": "План записан; факты ещё не получены.",
+            "next_step": "Начать с последнего письма.",
+            "status": "planned", "selection_source": "prepared_harness",
+        })
+        guard = ProgressGuard()
+
+        def record_step(
+            iteration: int, title: str, decision: str, tool: str,
+            arguments: dict[str, Any], result: Any, result_summary: str,
+            next_step: str, *, content_read: bool = False,
+        ) -> None:
+            records = result if isinstance(result, list) else [result]
+            source_ids = [item["id"] for item in records if isinstance(item, dict) and "id" in item]
+            known_before = len(guard.known_sources)
+            check = guard.observe(
+                tool, arguments, result, source_ids=source_ids, state_changed=content_read,
+            )
+            self._trace(run_id, "cycle_step", {
+                "iteration": iteration, "title": title,
+                "input_summary": prompt if iteration == 1 else f"Уже найдено источников: {known_before}.",
+                "decision_summary": decision,
+                "tool_summary": tool,
+                "result_summary": result_summary,
+                "progress_summary": (
+                    f"Новых источников: {check['new_facts']}; "
+                    f"новое содержание прочитано: {'да' if content_read else 'нет'}. "
+                    f"{check['reason']}"
+                ),
+                "next_step": next_step,
+                "status": "progress" if check["new_facts"] or content_read else "warning",
+                "selection_source": "prepared_harness",
+            })
+            self._trace(run_id, "progress_guard", check)
+
         mails = self._read_tool(run_id, "search_mail", {"query": "Комета"})
+        record_step(1, "Нашли письма", "Харнесс выбрал поиск по Почте.", "search_mail",
+                    {"query": "Комета"}, mails,
+                    f"Найдено {len(mails)} письма; последнее — [m-kometa-new] с датой 3 декабря.",
+                    "Найти план на Диске.")
         files = self._read_tool(run_id, "search_files", {"query": "Комета"})
+        record_step(2, "Нашли план", "Харнесс выбрал поиск по Диску.", "search_files",
+                    {"query": "Комета"}, files,
+                    f"Найдено {len(files)} файл: [f-kometa-plan].",
+                    "Прочитать файл, а не отвечать по короткому фрагменту.")
         if not mails or not files:
             raise ModelError("Не найдены письмо или файл для сценария")
         latest = mails[0]
         plan = self._read_tool(run_id, "read_file", {"file_id": files[0]["id"]})
+        record_step(3, "Прочитали план", "Харнесс выбрал чтение найденного файла.", "read_file",
+                    {"file_id": plan["id"]}, plan,
+                    "В файле есть повестка и условие: встречу создавать после подтверждения.",
+                    "Сверить решение в Вики.", content_read=True)
         wiki_hits = self._read_tool(run_id, "search_wiki", {"query": "Комета"})
+        record_step(4, "Нашли решение Вики", "Харнесс выбрал поиск по Вики.", "search_wiki",
+                    {"query": "Комета"}, wiki_hits,
+                    f"Найдено {len(wiki_hits)} решение; оно старше свежего письма.",
+                    "Прочитать решение и сопоставить даты.")
         wiki = self._read_tool(run_id, "read_wiki", {"page_id": wiki_hits[0]["id"]}) if wiki_hits else None
+        if wiki is not None:
+            record_step(5, "Сверили даты", "Харнесс выбрал чтение страницы Вики.", "read_wiki",
+                        {"page_id": wiki["id"]}, wiki,
+                        "Вики предлагает 2 декабря; более свежее письмо подтверждает 3 декабря.",
+                        "Подготовить ответ с обоими источниками.", content_read=True)
         summary = (
             f"Последнее согласование — демо «Кометы» 3 декабря в 11:00 МСК "
             f"[{latest['id']}]. В плане: поиск, ответ с источниками и создание "
@@ -386,6 +455,16 @@ class AgentRuntime:
             "attendees": ["olga@example.test", "danil@example.test"],
             "source_ids": [latest["id"], plan["id"]] + ([wiki["id"]] if wiki else []),
         }
+        self._trace(run_id, "cycle_step", {
+            "iteration": 6, "title": "Подготовили ответ и действие",
+            "input_summary": "Письмо, план и решение Вики сопоставлены.",
+            "decision_summary": "Собрать сводку с источниками и предложить встречу.",
+            "tool_summary": "Инструмент не вызывается",
+            "result_summary": summary,
+            "progress_summary": "Источники названы; действие не выполнялось.",
+            "next_step": "Ждать подтверждения пользователя.",
+            "status": "completed", "selection_source": "prepared_harness",
+        })
         return summary, proposal
 
     def _state_plan(self, run_id: str) -> tuple[str, dict[str, Any]]:
@@ -423,18 +502,41 @@ class AgentRuntime:
         )
 
     def _cloud_plan(self, run_id: str, prompt: str) -> tuple[str, dict[str, Any] | None]:
+        from .cycle_problems import ProgressGuard
+
         model = OpenAIResponses()
         deadline = time.monotonic() + MAX_MODEL_SECONDS
         model.deadline = deadline
         input_items: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
+        guard = ProgressGuard(no_progress_limit=2, step_limit=8)
+        seen_reads: set[str] = set()
         self._trace(run_id, "plan", {
             "goal": prompt,
             "available_tools": [tool["name"] for tool in READ_TOOLS],
             "limits": {"model_calls": 8, "seconds": MAX_MODEL_SECONDS},
+            "steps": [
+                "Найти договорённости в Почте, план на Диске и решение в Вики.",
+                "Прочитать первоисточники и сопоставить даты.",
+                "Подготовить сводку с источниками и предложение действия.",
+            ],
+        })
+        self._trace(run_id, "cycle_step", {
+            "iteration": 0, "title": "План задачи",
+            "input_summary": prompt,
+            "decision_summary": "Харнесс задал цель, доступные инструменты и лимиты цикла.",
+            "tool_summary": "Инструмент пока не вызывается",
+            "result_summary": "Найти источники → сопоставить даты → подготовить ответ и предложение.",
+            "progress_summary": "План записан; факты ещё не получены.",
+            "next_step": "Передать задачу модели для выбора первого шага.",
+            "status": "planned", "selection_source": "harness",
         })
         for step in range(8):
             if time.monotonic() >= deadline:
                 raise ModelError("Превышено время агентского цикла")
+            input_summary = (
+                f"Запрос пользователя; источников в рабочем состоянии: {len(guard.known_sources)}; "
+                f"результатов инструментов: {sum(item.get('type') == 'function_call_output' for item in input_items)}."
+            )
             response = model.create(input_items)
             if response.get("status") == "incomplete":
                 raise ModelError(f"Модель не завершила ответ: {response.get('incomplete_details')}")
@@ -446,31 +548,111 @@ class AgentRuntime:
             ):
                 raise ModelError("Модель отказалась выполнять запрос")
             calls = [item for item in output if item.get("type") == "function_call"]
+            def describe_call(item: dict[str, Any]) -> str:
+                name = item.get("name", "инструмент")
+                try:
+                    arguments = json.loads(item.get("arguments", "{}"))
+                except ValueError:
+                    return name
+                target = arguments.get("query") or arguments.get("file_id") or arguments.get("page_id")
+                return f"{name}: {target}" if target else name
+
+            choices = [describe_call(item) for item in calls]
+            decision_summary = (
+                "Вызвать " + "; ".join(choices) if choices else "Сформировать итоговый ответ"
+            )
             self._trace(run_id, "model", {
                 "step": step + 1, "response_id": response.get("id"),
                 "usage": response.get("usage"),
                 "selected_tools": [item.get("name") for item in calls],
+                "input_summary": input_summary,
+                "decision_summary": decision_summary,
+                "result_summary": "Модель выбрала инструменты." if calls else "Модель вернула ответ для проверки.",
             })
             if calls:
                 input_items.extend(output)
+                observations: list[str] = []
+                checks: list[dict[str, Any]] = []
                 for call in calls:
                     name = call.get("name", "")
+                    arguments: dict[str, Any] = {}
                     try:
                         arguments = json.loads(call.get("arguments", "{}"))
                         result = self._read_tool(run_id, name, arguments)
                         payload = {"ok": True, "result": result}
+                        records = result if isinstance(result, list) else [result]
+                        source_ids = [
+                            item["id"] for item in records
+                            if isinstance(item, dict) and "id" in item
+                        ]
+                        read_key = json.dumps([name, arguments, result], ensure_ascii=False, sort_keys=True)
+                        content_read = name in {"read_file", "read_wiki"} and read_key not in seen_reads
+                        if content_read:
+                            seen_reads.add(read_key)
+                        check = guard.observe(
+                            name, arguments, result, source_ids=source_ids,
+                            state_changed=content_read,
+                        )
+                        observations.append(
+                            f"{name}: {len(records)} результат(ов), источники {', '.join(source_ids) or 'не найдены'}"
+                        )
                     except (ValueError, KeyError, TimeoutError, MCPToolError) as error:
                         payload = {"ok": False, "error": str(error)}
                         self._trace(run_id, "tool_error", {"name": name, "error": str(error)})
+                        check = guard.observe(name, arguments, payload)
+                        observations.append(f"{name}: ошибка {str(error)[:120]}")
+                    checks.append(check)
                     input_items.append({
                         "type": "function_call_output",
                         "call_id": call["call_id"],
                         "output": json.dumps(payload, ensure_ascii=False),
                     })
+                terminal_check = next((item for item in checks if item["decision"] != "continue"), None)
+                last_check = terminal_check or checks[-1]
+                self._trace(run_id, "cycle_step", {
+                    "iteration": step + 1,
+                    "title": "Модель выбрала следующий вызов",
+                    "input_summary": input_summary,
+                    "decision_summary": decision_summary,
+                    "tool_summary": "; ".join(item.get("name", "") for item in calls),
+                    "result_summary": "; ".join(observations),
+                    "progress_summary": (
+                        f"Новых источников: {sum(item['new_facts'] for item in checks)}; "
+                        f"прочитано новое содержание: {'да' if any(item['state_changed'] for item in checks) else 'нет'}. "
+                        f"{last_check['reason']}"
+                    ),
+                    "next_step": (
+                        "Остановить повтор и выдать частичный ответ."
+                        if terminal_check else "Передать наблюдения модели для выбора следующего шага."
+                    ),
+                    "status": "partial" if terminal_check else "progress",
+                    "selection_source": "openai_api",
+                })
+                for check in checks:
+                    self._trace(run_id, "progress_guard", check)
+                if terminal_check:
+                    known = ", ".join(sorted(guard.known_sources)) or "нет"
+                    return (
+                        f"Цикл остановлен: {terminal_check['reason']}. "
+                        f"Найденные источники: {known}. Ответ частичный; нужен другой источник "
+                        "или повторная попытка позже.",
+                        None,
+                    )
                 continue
             text = _response_text(response)
             if text:
                 summary, proposal = _parse_final(text)
+                self._trace(run_id, "cycle_step", {
+                    "iteration": step + 1,
+                    "title": "Модель подготовила ответ",
+                    "input_summary": input_summary,
+                    "decision_summary": "Завершить поиск и предложить действие, если данных достаточно.",
+                    "tool_summary": "Инструмент не вызывался",
+                    "result_summary": summary,
+                    "progress_summary": "Структура ответа проверена; побочных действий нет.",
+                    "next_step": "Ждать подтверждения пользователя." if proposal else "Показать ответ пользователю.",
+                    "status": "completed", "selection_source": "openai_api",
+                })
                 self._trace(run_id, "cycle", {
                     "input": "Ответ модели после инструментов",
                     "call": "Проверка структурированного результата",
@@ -491,9 +673,12 @@ class AgentRuntime:
             raise ValueError("Неизвестный провайдер")
         stage_meta = get_stage(stage)
         scenario = scenario or stage_meta["scenario"]["id"]
-        if scenario != stage_meta["scenario"]["id"]:
+        allowed_scenarios = {
+            item["id"] for item in stage_meta.get("scenarios", [stage_meta["scenario"]])
+        }
+        if scenario not in allowed_scenarios:
             raise ValueError("Сценарий не соответствует этапу архитектуры")
-        execution = "model" if stage == "cycle" and provider == "cloud" else "experiment"
+        execution = "model" if stage == "cycle" and scenario == "kometa" and provider == "cloud" else "experiment"
         run_id = uuid.uuid4().hex[:12]
         with self._connect() as connection:
             connection.execute(
@@ -509,13 +694,21 @@ class AgentRuntime:
 
     def _finish_run(self, run_id: str, prompt: str, provider: str) -> None:
         try:
-            stage = self.get_run(run_id)["stage"]
+            run = self.get_run(run_id)
+            stage, scenario = run["stage"], run["scenario"]
             if stage in {"search", "trust", "memory", "tools"}:
                 from .architecture_lab import run_experiment
 
                 summary, proposal = run_experiment(
                     stage, run_id, lambda kind, data: self._trace(run_id, kind, data)
                 )
+            elif stage == "cycle" and scenario != "kometa":
+                from .cycle_problems import run_cycle_problem
+
+                summary = run_cycle_problem(
+                    scenario, run_id, lambda kind, data: self._trace(run_id, kind, data)
+                )
+                proposal = None
             elif stage == "state":
                 summary, proposal = self._state_plan(run_id)
             elif stage == "eval":

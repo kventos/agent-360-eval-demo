@@ -257,7 +257,11 @@ def _tools(trace: Trace, path: Path, run_id: str) -> str:
     FILE_SPACE.mkdir(parents=True, exist_ok=True)
     target = FILE_SPACE / f"{run_id}.txt"
     target.write_text(file["content"], encoding="utf-8")
-    excerpt = file["content"][-350:]
+    stored_content = target.read_text(encoding="utf-8")
+    decision_at = stored_content.find("Финальное решение:")
+    if decision_at < 0:
+        raise ValueError("В файле не найдено финальное решение")
+    excerpt = stored_content[decision_at:decision_at + 350]
     trace("filespace", {
         "variant": "after", "file_id": file["id"], "download_url": f"/api/filespace/{run_id}",
         "full_characters": len(file["content"]), "model_context_characters": len(excerpt),

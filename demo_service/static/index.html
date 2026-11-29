@@ -168,7 +168,7 @@
     .trace-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .trace-field { min-height: 88px; padding: 10px 12px; background: #0d1829; border: 1px solid #344a66; border-radius: 9px; min-width: 0; }
     .trace-field strong { display: block; margin-bottom: 5px; color: #95bad8; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
-    .trace-field pre { max-height: 150px; margin: 0; overflow: auto; color: #dde8f5; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .trace-field .trace-value { max-height: 150px; margin: 0; overflow: auto; color: #dde8f5; font: 13px/1.45 Arial, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
     .trace-field .missing { color: #8195ac; font-style: italic; }
     .trace-note { margin: 10px 0 0; color: #9db3cc; font-size: 11px; }
     .trace-step { display: grid; grid-template-columns: 30px 1fr; gap: 12px; position: relative; }
@@ -182,6 +182,12 @@
     .trace-raw summary { display: inline-block; cursor: pointer; }
     .trace-raw summary:hover { color: var(--blue); }
     .trace-raw pre { margin: 7px 0 0; padding: 10px; max-height: 210px; overflow: auto; color: #c4d5ea; background: #0b1424; border: 1px solid var(--border); border-radius: 8px; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .trace-technical { margin-top: 14px; padding: 12px; border: 1px dashed #40506a; border-radius: 9px; color: var(--muted); font-size: 12px; }
+    .trace-technical summary { cursor: pointer; }
+    .trace-technical pre { max-height: 260px; overflow: auto; margin: 10px 0 0; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .cycle-scenario-control { display: grid; gap: 6px; margin: 12px 0; }
+    .cycle-scenario-control[hidden] { display: none; }
+    .cycle-scenario-control select { width: 100%; padding: 9px 12px; border: 1px solid #607694; border-radius: 8px; background: #17263b; color: var(--text); font: 600 13px/1.35 Arial, sans-serif; }
     .trace-step.warn .trace-index { color: var(--orange); border-color: #a5654a; background: var(--orange-soft); }
     .trace-step.warn .trace-heading { color: #ffb27f; }
     .trace-step.fail .trace-index { color: var(--red); border-color: #b85d69; background: var(--red-soft); }
@@ -285,6 +291,7 @@
             <textarea id="prompt" spellcheck="true">Найди последние договорённости по проекту «Комета» и создай встречу с командой завтра в 15:00.</textarea>
 
             <p id="scenario-caption" class="scenario-caption"></p>
+            <div id="cycle-scenario-control" class="cycle-scenario-control" hidden><label class="tiny-label" for="cycle-scenario">Что показать в агентском цикле</label><select id="cycle-scenario"></select></div>
             <div id="action-controls" class="action-controls">
               <div class="control-row"><div><span class="tiny-label">Исполнение действия</span><div class="segmented" role="radiogroup" aria-label="Режим исполнения"><input type="radio" name="mode" id="mode-naive" value="naive" checked><label for="mode-naive">Без защиты</label><input type="radio" name="mode" id="mode-safe" value="safe"><label for="mode-safe">С защитой</label></div></div></div>
               <label class="fault-toggle" for="fault"><input type="checkbox" id="fault" checked><span><strong>Создать встречу, затем вернуть таймаут</strong><small>Инструмент выполнит действие, но агент не увидит успешный ответ.</small></span></label>
@@ -315,10 +322,11 @@
           <div class="panel-body">
             <div class="trace-viewer" aria-live="polite">
               <div class="trace-viewer-head"><div><div id="trace-viewer-title" class="trace-viewer-title">Запрос ещё не запущен</div><div id="trace-viewer-subtitle" class="trace-viewer-subtitle">После запуска здесь появятся данные первого шага.</div></div><div class="trace-controls"><button id="trace-prev" type="button" aria-label="Предыдущий шаг" disabled>←</button><span id="trace-position" class="trace-position">0 / 0</span><button id="trace-next" type="button" aria-label="Следующий шаг" disabled>→</button></div></div>
-              <div class="trace-fields"><div class="trace-field"><strong>Вход</strong><pre id="trace-input" class="missing">Не записан</pre></div><div class="trace-field"><strong>Вызов</strong><pre id="trace-call" class="missing">Не записан</pre></div><div class="trace-field"><strong>Наблюдение</strong><pre id="trace-observation" class="missing">Не записано</pre></div><div class="trace-field"><strong>Проверка / решение</strong><pre id="trace-check" class="missing">Не записана</pre></div></div>
+              <div class="trace-fields"><div class="trace-field"><strong>На входе</strong><div id="trace-input" class="trace-value missing">Не записано</div></div><div class="trace-field"><strong>Выбранный шаг</strong><div id="trace-call" class="trace-value missing">Не записан</div></div><div class="trace-field"><strong>Что вернулось</strong><div id="trace-observation" class="trace-value missing">Не записано</div></div><div class="trace-field"><strong>Проверка и следующий шаг</strong><div id="trace-check" class="trace-value missing">Не записана</div></div></div>
               <p class="trace-note">Показаны события харнесса и ответы инструментов. Скрытые рассуждения модели сюда не попадают.</p>
             </div>
             <div id="trace" class="trace"><div class="empty"><strong>Трейс пуст</strong>Запустите агента, чтобы увидеть последовательность шагов.</div></div>
+            <details id="trace-technical" class="trace-technical" hidden><summary>Технические события</summary><pre id="trace-technical-content"></pre></details>
           </div>
         </section>
 
@@ -346,6 +354,7 @@
         stageNav: $("stage-nav"), stageNumber: $("architecture-step"), stageProblem: $("stage-problem"),
         stageComponent: $("stage-component"), stageChange: $("stage-change"), stageExecution: $("stage-execution"),
         architectureMap: $("architecture-map"), stageComparison: $("stage-comparison"), scenarioCaption: $("scenario-caption"), actionControls: $("action-controls"),
+        cycleScenarioControl: $("cycle-scenario-control"), cycleScenario: $("cycle-scenario"), traceTechnical: $("trace-technical"), traceTechnicalContent: $("trace-technical-content"),
         tracePrev: $("trace-prev"), traceNext: $("trace-next"), tracePosition: $("trace-position"),
         traceViewerTitle: $("trace-viewer-title"), traceViewerSubtitle: $("trace-viewer-subtitle"),
         traceInput: $("trace-input"), traceCall: $("trace-call"), traceObservation: $("trace-observation"), traceCheck: $("trace-check")
@@ -402,20 +411,39 @@
           : raw;
       }
       function mode() { return document.querySelector('input[name="mode"]:checked').value; }
+      function scenarioOptions(stage) {
+        if (!stage) return [];
+        return Array.isArray(stage.scenarios) && stage.scenarios.length ? stage.scenarios : stage.scenario ? [stage.scenario] : [];
+      }
+      function selectedScenario(stage) {
+        const options = scenarioOptions(stage);
+        const selectedId = stage?.id === "cycle" ? ui.cycleScenario.value : null;
+        return options.find(item => item.id === selectedId) || options[0] || stage?.scenario || null;
+      }
+      function isDiagnosticScenario(stage = selectedStage) {
+        return stage?.id === "cycle" && scenarioId(stage) !== "kometa";
+      }
       function syncPromptMode() {
-        ui.prompt.readOnly = ui.provider.value === "scripted" && selectedStage?.execution === "model";
-        ui.prompt.title = ui.prompt.readOnly ? "Детерминированный прогон поддерживает только подготовленный запрос про «Комету»" : "";
+        ui.provider.disabled = isDiagnosticScenario();
+        ui.prompt.readOnly = isDiagnosticScenario() || (ui.provider.value === "scripted" && selectedStage?.execution === "model");
+        ui.prompt.title = ui.prompt.readOnly ? "Подготовленный сценарий воспроизводит одну проблему из доклада" : "";
       }
       function stageById(id) { return architectureStages.find(stage => stage.id === id) || null; }
-      function scenarioId(stage) { return typeof stage?.scenario === "string" ? stage.scenario : stage?.scenario?.id || stage?.id || "kometa"; }
+      function scenarioId(stage) {
+        const scenario = selectedScenario(stage);
+        return typeof scenario === "string" ? scenario : scenario?.id || stage?.id || "kometa";
+      }
       function executionLabel(stage) {
-        const execution = currentRun?.stage === stage?.id ? currentRun.execution || stage?.execution : stage?.execution;
+        if (isDiagnosticScenario(stage)) return "Воспроизводимый сбой агентского цикла";
+        const sameScenario = currentRun?.stage === stage?.id && currentRun?.scenario === scenarioId(stage);
+        const execution = sameScenario ? currentRun.execution || stage?.execution : stage?.execution;
         if (execution === "experiment") return "Архитектурный эксперимент · воспроизводимый прогон";
         if (execution === "eval") return "Изолированная система оценки";
         return ui.provider.value === "cloud" ? "Агентский цикл · OpenAI API" : "Подготовленный прогон агентского цикла";
       }
       function stageLabel(stage) {
-        const slides = Array.isArray(stage?.slides) ? stage.slides : [];
+        const scenarioSlides = selectedScenario(stage)?.slides;
+        const slides = Array.isArray(scenarioSlides) && scenarioSlides.length ? scenarioSlides : Array.isArray(stage?.slides) ? stage.slides : [];
         if (!slides.length) return executionLabel(stage);
         const adjacent = slides.every((number, index) => index === 0 || number === slides[index - 1] + 1);
         const range = adjacent && slides.length > 1 ? `${slides[0]}–${slides[slides.length - 1]}` : slides.join(", ");
@@ -453,22 +481,37 @@
         const stage = stageById(id) || architectureStages[0];
         if (!stage) return;
         selectedStage = stage;
+        const options = stage.id === "cycle" ? scenarioOptions(stage) : [];
+        if (stage.id === "cycle") {
+          const previous = ui.cycleScenario.value;
+          ui.cycleScenario.replaceChildren();
+          options.forEach(item => {
+            const option = document.createElement("option");
+            option.value = item.id;
+            option.textContent = item.label || item.id;
+            ui.cycleScenario.append(option);
+          });
+          ui.cycleScenario.value = options.some(item => item.id === previous) ? previous : (stage.scenario?.id || options[0]?.id || "kometa");
+        }
+        ui.cycleScenarioControl.hidden = stage.id !== "cycle" || options.length < 2;
+        if (isDiagnosticScenario()) ui.provider.value = "scripted";
         const index = architectureStages.findIndex(item => item.id === stage.id);
         ui.stageNumber.textContent = `${index + 1} / ${architectureStages.length}`;
         ui.stageProblem.textContent = stage.problem || "Проблема описана в сценарии.";
         ui.stageComponent.textContent = stage.component || "Компонент выбранного этапа";
         ui.stageChange.textContent = stage.change || "Сравните трейс и состояние после запуска.";
         ui.stageExecution.textContent = stageLabel(stage);
-        const label = typeof stage.scenario === "object" ? stage.scenario.label : "";
+        const scenario = selectedScenario(stage);
+        const label = typeof scenario === "object" ? scenario.label : "";
         ui.scenarioCaption.replaceChildren();
         ui.scenarioCaption.append(element("strong", "", "Сценарий: "), document.createTextNode(label || scenarioId(stage)));
-        ui.actionControls.hidden = stage.id !== "state" && stage.id !== "cycle" && !(currentRun?.proposal && currentRun?.stage === stage.id);
+        ui.actionControls.hidden = stage.id !== "state" && !(stage.id === "cycle" && !isDiagnosticScenario()) && !(currentRun?.proposal && currentRun?.stage === stage.id && currentRun?.scenario === scenarioId(stage));
         ui.compare.hidden = stage.id !== "state" && stage.id !== "eval";
-        ui.run.textContent = stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
-        if (replacePrompt && stage.scenario?.prompt) ui.prompt.value = stage.scenario.prompt;
+        ui.run.textContent = isDiagnosticScenario() ? "Показать сбой по шагам" : stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
+        if (replacePrompt && scenario?.prompt) ui.prompt.value = scenario.prompt;
         renderStageNav();
         renderArchitectureMap();
-        renderStageComparison(currentRun?.stage === stage.id ? currentRun.comparison : null);
+        renderStageComparison(currentRun?.stage === stage.id && currentRun?.scenario === scenarioId(stage) ? currentRun.comparison : null);
         syncPromptMode();
         updateButtons();
       }
@@ -566,14 +609,25 @@
           workflow.forEach(action => list.append(element("li", "", actionLabels[action.kind] || action.kind || "Действие")));
           card.append(list);
         }
+        if (proposal.start_at || proposal.attendees?.length || proposal.source_ids?.length) {
+          const facts = element("ul", "proposal-actions");
+          if (proposal.start_at) {
+            const start = new Date(proposal.start_at);
+            const end = proposal.end_at ? new Date(proposal.end_at) : null;
+            const date = Number.isNaN(start.valueOf()) ? proposal.start_at : new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" }).format(start);
+            const endTime = end && !Number.isNaN(end.valueOf()) ? new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" }).format(end) : null;
+            facts.append(element("li", "", `Когда: ${date}${endTime ? `–${endTime}` : ""} МСК`));
+          }
+          if (proposal.attendees?.length) facts.append(element("li", "", `Участники: ${proposal.attendees.join(", ")}`));
+          if (proposal.source_ids?.length) facts.append(element("li", "", `Основание: ${proposal.source_ids.join(", ")}`));
+          card.append(facts);
+        }
         const details = { ...proposal };
         for (const key of ["title", "summary", "action", "tool", "name"]) delete details[key];
         if (Object.keys(details).length) {
-          if (workflow.length) {
-            const disclosure = element("details", "proposal-details");
-            disclosure.append(element("summary", "", "Параметры плана"), element("div", "proposal-detail", details));
-            card.append(disclosure);
-          } else card.append(element("div", "proposal-detail", details));
+          const disclosure = element("details", "proposal-details");
+          disclosure.append(element("summary", "", "Технические параметры"), element("div", "proposal-detail", details));
+          card.append(disclosure);
         }
         ui.proposal.append(card);
       }
@@ -594,12 +648,14 @@
         switch (item.kind) {
           case "start":
             return ["Запрос получен", data.stage === "cycle" && data.provider === "cloud" ? "Агент работает через модель" : "Запущен воспроизводимый сценарий"];
+          case "cycle_step":
+            return [data.iteration === 0 ? (data.title || "План задачи") : `Шаг ${data.iteration ?? "?"}: ${data.title || "агентский цикл"}`, data.result_summary || data.progress_summary || "Результат проверен перед следующим шагом"];
           case "model":
-            return ["Шаг модели", `Обращение ${data.step || ""}`.trim()];
+            return ["Шаг модели", data.decision_summary || (data.selected_tools?.length ? `Выбран инструмент: ${data.selected_tools.join(", ")}` : `Обращение ${data.step || ""}`.trim())];
           case "cycle":
-            return [data.phase || data.title || (currentRun?.execution === "experiment" ? "Шаг эксперимента" : "Шаг агентского цикла"), data.summary || data.observation || data.message || "Наблюдаемый переход состояния"];
+            return [data.phase || data.title || (currentRun?.execution === "experiment" ? "Шаг эксперимента" : "Шаг агентского цикла"), data.summary || data.result_summary || (typeof data.observation === "string" ? data.observation : null) || data.message || "Наблюдаемый переход состояния"];
           case "plan":
-            return ["План действий", data.summary || data.phase || "План зафиксирован в трейсе"];
+            return ["План действий", data.summary || (Array.isArray(data.steps) ? data.steps.join(" → ") : data.steps) || data.phase || "Цель и следующие шаги зафиксированы"];
           case "retrieval":
           case "search":
             return ["Поиск кандидатов", data.summary || `${data.variant === "before" ? "До компонента · " : data.variant === "after" ? "После компонента · " : ""}${data.mode === "lexical" ? "BM25" : data.mode === "hybrid" ? "Гибридный поиск" : data.mode || "Текстовая и смысловая ветки"}`];
@@ -675,16 +731,40 @@
           check: data.check ?? data.verdict ?? data.policy_decision ?? null
         };
         switch (item.kind) {
+          case "cycle_step":
+            return {
+              input: data.input_summary || null,
+              call: [data.decision_summary, data.tool_summary].filter(Boolean).join("\n") || null,
+              observation: data.result_summary || null,
+              check: [data.progress_summary, data.next_step && `Дальше: ${data.next_step}`].filter(Boolean).join("\n") || null
+            };
           case "start":
             return {
               ...explicit,
               input: explicit.input ?? data.prompt ?? null,
-              call: explicit.call ?? (currentRun?.execution === "model" ? { provider: data.provider, stage: data.stage, scenario: data.scenario } : { execution: currentRun?.execution || "experiment", stage: data.stage, scenario: data.scenario })
+              call: explicit.call ?? (currentRun?.execution === "model" ? "Передать запрос модели и открыть инструменты чтения" : "Воспроизвести подготовленный сценарий")
+            };
+          case "plan":
+            return {
+              input: data.input_summary || data.goal || null,
+              call: Array.isArray(data.steps) ? data.steps.map((step, index) => `${index + 1}. ${step}`).join("\n") : data.steps || data.selection || "Выбрать первый шаг",
+              observation: data.result_summary || null,
+              check: data.check_summary || (data.limits?.model_calls ? `Предел цикла: ${data.limits.model_calls} обращений к модели` : null)
             };
           case "model":
-            return { ...explicit, call: explicit.call ?? { step: data.step, response_id: data.response_id }, observation: explicit.observation ?? data.usage ?? null };
+            return {
+              input: data.input_summary || "Запрос, найденные факты и доступные инструменты",
+              call: data.decision_summary || (data.selected_tools?.length ? `Вызвать ${data.selected_tools.join(", ")}` : "Сформировать ответ"),
+              observation: data.result_summary || (data.selected_tools?.length ? "Модель запросила инструмент" : "Модель завершила шаг"),
+              check: data.check_summary || null
+            };
           case "tool":
-            return { ...explicit, input: explicit.input ?? data.arguments ?? null, call: explicit.call ?? data.name ?? null, observation: explicit.observation ?? data.result ?? null };
+            return {
+              input: data.input_summary || (data.arguments?.query ? `Запрос: «${data.arguments.query}»` : data.arguments?.file_id ? `Файл ${data.arguments.file_id}` : null),
+              call: data.tool_summary || data.name || null,
+              observation: data.result_summary || (Array.isArray(data.result) ? `Найдено ${data.result.length} источника` : data.result?.id ? `Получен источник ${data.result.id}` : "Ответ инструмента получен"),
+              check: data.check_summary || null
+            };
           case "tool_error":
             return { ...explicit, input: explicit.input ?? data.arguments ?? null, call: explicit.call ?? data.name ?? null, observation: explicit.observation ?? data.error ?? null };
           case "search":
@@ -741,9 +821,23 @@
             };
         }
       }
+      function readableEvidence(value) {
+        if (value === null || value === undefined || value === "") return "";
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+        if (Array.isArray(value)) {
+          const names = value.slice(0, 3).map(item => typeof item === "string" ? item : item?.title || item?.name || item?.id || "источник");
+          return `${value.length} элементов${names.length ? `: ${names.join(", ")}${value.length > names.length ? "…" : ""}` : ""}`;
+        }
+        if (value.result_count !== undefined) return `Получено ${value.result_count} результатов${value.source_ids?.length ? `: ${value.source_ids.join(", ")}` : ""}`;
+        if (value.has_summary !== undefined) return value.has_proposal ? "Ответ готов; действие ждёт подтверждения" : "Ответ готов без действия";
+        if (value.tool) return `Инструмент ${value.tool}${value.arguments?.query ? `, запрос «${value.arguments.query}»` : ""}`;
+        if (value.id) return `Источник ${value.id}`;
+        if (value.hits) return `Найдено ${value.hits.length} источника; отклонено ${(value.rejected || []).length}`;
+        return "Подробности доступны в технических событиях";
+      }
       function showEvidence(target, value, missing) {
         const present = value !== null && value !== undefined && value !== "";
-        target.textContent = present ? text(value) : missing;
+        target.textContent = present ? readableEvidence(value) : missing;
         target.classList.toggle("missing", !present);
       }
       function renderTraceStep() {
@@ -777,8 +871,13 @@
         renderTraceStep();
       }
       function renderTrace(trace) {
-        const steps = Array.isArray(trace) ? trace : (Array.isArray(trace?.steps) ? trace.steps : []);
+        const rawSteps = Array.isArray(trace) ? trace : (Array.isArray(trace?.steps) ? trace.steps : []);
+        const cycleSteps = currentRun?.stage === "cycle" ? rawSteps.filter(item => item.kind === "cycle_step") : [];
+        const steps = cycleSteps.length ? cycleSteps : rawSteps;
         visibleTrace = steps;
+        ui.traceTechnical.hidden = cycleSteps.length === 0;
+        ui.traceTechnical.querySelector("summary").textContent = `Технические события (${rawSteps.length - cycleSteps.length})`;
+        ui.traceTechnicalContent.textContent = cycleSteps.length ? JSON.stringify(rawSteps.filter(item => item.kind !== "cycle_step"), null, 2) : "";
         selectedTraceIndex = Math.min(selectedTraceIndex, Math.max(0, steps.length - 1));
         ui.traceCount.textContent = String(steps.length);
         if (!steps.length) {
@@ -789,8 +888,8 @@
         ui.trace.replaceChildren();
         steps.forEach((step, index) => {
           const item = typeof step === "object" && step !== null ? step : { message: step };
-          const signal = String(item.status || item.kind || item.type || "").toLowerCase();
-          const kind = /error|fail|reject/.test(signal) ? "fail" : /timeout|retry|warn/.test(signal) ? "warn" : /reconciled|success|complete|ok/.test(signal) ? "success" : "";
+          const signal = String(item.data?.status || item.status || item.kind || item.type || "").toLowerCase();
+          const kind = /error|fail|reject/.test(signal) ? "fail" : /timeout|retry|warn|stall|no_progress|blocked|partial/.test(signal) ? "warn" : /reconciled|success|complete|ok|progress/.test(signal) ? "success" : "";
           const row = element("div", "trace-step" + (kind ? " " + kind : ""));
           const stepButton = element("button", "trace-index", index + 1);
           stepButton.type = "button";
@@ -821,9 +920,13 @@
         const changedRun = runId(currentRun) !== runId(run);
         if (changedRun) selectedTraceIndex = 0;
         currentRun = run;
+        if (run.stage === "cycle" && run.scenario && [...ui.cycleScenario.options].some(option => option.value === run.scenario)) ui.cycleScenario.value = run.scenario;
         if (run.stage && changedRun && stageById(run.stage)) selectStage(run.stage, false);
         try { if (runId(run)) localStorage.setItem("agent360:lastRunId", String(runId(run))); } catch (_) {}
-        const [label, kind] = statusInfo(run.status);
+        const [statusLabel, statusKind] = statusInfo(run.status);
+        const partial = run.stage === "cycle" && Array.isArray(run.trace) && run.trace.some(item => item.kind === "cycle_step" && item.data?.status === "partial");
+        const label = partial ? "Частичный ответ" : statusLabel;
+        const kind = partial ? "wait" : statusKind;
         ui.status.textContent = label;
         ui.status.className = "status" + (kind ? " " + kind : "");
         ui.runId.textContent = runId(run) ? `#${runId(run)}${run.stage ? ` · ${stageById(run.stage)?.title || run.stage}` : ""}` : "";
@@ -833,7 +936,7 @@
         renderStageComparison(run.stage === selectedStage?.id ? run.comparison : null);
         renderTrace(run.trace);
         if (run.stage === "eval" && (run.eval_report || run.eval?.scenarios)) renderEval(run.eval_report || run.eval);
-        ui.actionControls.hidden = selectedStage?.id !== "state" && selectedStage?.id !== "cycle" && !(run.proposal && run.stage === selectedStage?.id);
+        ui.actionControls.hidden = selectedStage?.id !== "state" && !(selectedStage?.id === "cycle" && !isDiagnosticScenario()) && !(run.proposal && run.stage === selectedStage?.id && run.scenario === scenarioId(selectedStage));
         if (run.status === "failed") message(friendlyRunError(run.error || "Запуск завершился с ошибкой."), "error");
         updateButtons();
         schedulePoll(run);
@@ -965,7 +1068,7 @@
         if (!prompt) { message("Напишите запрос перед запуском.", "error"); return; }
         if (pollTimer) clearTimeout(pollTimer);
         selectedTraceIndex = 0;
-        const result = await request("/api/runs", "POST", { prompt, provider: ui.provider.value, stage: selectedStage?.id || "cycle", scenario: scenarioId(selectedStage) });
+        const result = await request("/api/runs", "POST", { prompt, provider: isDiagnosticScenario() ? "scripted" : ui.provider.value, stage: selectedStage?.id || "cycle", scenario: scenarioId(selectedStage) });
         renderRun(result);
         if (runId(currentRun)) await refreshRun(runId(currentRun));
         if (currentRun?.status === "failed") message(friendlyRunError(currentRun.error || "Агент не смог подготовить действие."), "error");
@@ -1025,6 +1128,20 @@
       }));
       ui.tracePrev.addEventListener("click", () => selectTraceStep(selectedTraceIndex - 1));
       ui.traceNext.addEventListener("click", () => selectTraceStep(selectedTraceIndex + 1));
+      ui.cycleScenario.addEventListener("change", () => {
+        selectStage("cycle", true);
+        if (currentRun?.stage === "cycle" && currentRun.scenario === scenarioId(selectedStage)) renderRun(currentRun);
+        else {
+          ui.status.textContent = "Новый сценарий";
+          ui.status.className = "status";
+          ui.runId.textContent = "";
+          ui.summary.textContent = "Запустите выбранный сценарий, чтобы увидеть шаги агентского цикла.";
+          renderProposal(null);
+          selectedTraceIndex = 0;
+          renderTrace([]);
+          message("Сценарий выбран. Запустите его и листайте шаги цикла.");
+        }
+      });
       ui.provider.addEventListener("change", () => { syncPromptMode(); if (selectedStage) ui.stageExecution.textContent = stageLabel(selectedStage); });
 
       async function init() {
