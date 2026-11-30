@@ -678,6 +678,8 @@ class AgentRuntime:
         }
         if scenario not in allowed_scenarios:
             raise ValueError("Сценарий не соответствует этапу архитектуры")
+        if stage == "state" and scenario == "timeout_after_commit":
+            raise ValueError("Сравнение таймаута запускается через /api/eval/compare")
         execution = "model" if stage == "cycle" and scenario == "kometa" and provider == "cloud" else "experiment"
         run_id = uuid.uuid4().hex[:12]
         with self._connect() as connection:
@@ -700,7 +702,7 @@ class AgentRuntime:
                 from .architecture_lab import run_experiment
 
                 summary, proposal = run_experiment(
-                    stage, run_id, lambda kind, data: self._trace(run_id, kind, data)
+                    stage, scenario, run_id, lambda kind, data: self._trace(run_id, kind, data)
                 )
             elif stage == "cycle" and scenario != "kometa":
                 from .cycle_problems import run_cycle_problem
