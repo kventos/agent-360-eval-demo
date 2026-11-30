@@ -102,6 +102,35 @@
     .stage-outcome p { margin: 0; font-size: 14px; }
     .stage-outcome details { margin-top: 8px; color: var(--muted); font-size: 11px; }
     .stage-outcome pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .basket-section { margin-top: 20px; padding: 18px; border: 1px solid #536781; border-radius: 13px; background: #0e1728; }
+    .basket-section[hidden] { display: none; }
+    .basket-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 15px; }
+    .basket-head h3 { margin: 0 0 5px; font-size: 21px; }
+    .basket-head p { margin: 0; color: #b7c8dc; font-size: 15px; line-height: 1.4; }
+    .basket-head .button { flex: 0 0 auto; }
+    .basket-summary { margin: 0 0 15px; padding: 10px 12px; border: 1px solid #506580; border-radius: 9px; color: #e2edf8; background: #17243a; font-size: 15px; font-weight: 750; white-space: pre-line; }
+    .basket-grid { display: grid; grid-template-columns: minmax(250px, .75fr) minmax(0, 1.45fr); gap: 16px; }
+    .basket-list { display: grid; align-content: start; gap: 7px; max-height: 560px; overflow: auto; padding-right: 5px; }
+    .basket-case { width: 100%; padding: 12px 13px; border: 1px solid #536781; border-radius: 9px; background: #162237; color: #e4edf7; text-align: left; font-size: 15px; line-height: 1.3; font-weight: 760; }
+    .basket-case small { display: block; margin-bottom: 4px; color: #a7bfd9; font-size: 13px; font-weight: 650; }
+    .basket-case[aria-selected="true"] { border-color: #ff8a61; background: #392523; color: #fff3e9; }
+    .basket-case[aria-selected="true"] small { color: #ffb28e; }
+    .basket-case .basket-case-status { display: inline-block; margin-left: 6px; font-size: 13px; }
+    .basket-case-status.pass { color: #91e2ba; }
+    .basket-case-status.fail { color: #ffaaa9; }
+    .basket-detail { min-width: 0; padding: 18px; border: 1px solid #4d6079; border-radius: 11px; background: #111d31; }
+    .basket-detail h4 { margin: 4px 0 7px; font-size: 23px; line-height: 1.2; }
+    .basket-detail-meta { color: #a9bed5; font-size: 13px; font-weight: 750; }
+    .basket-critical { display: inline-block; margin-left: 8px; padding: 2px 7px; border: 1px solid #bd7774; border-radius: 99px; color: #ffc0b7; }
+    .basket-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 15px; }
+    .basket-field { min-width: 0; padding: 11px 12px; border: 1px solid #3c516c; border-radius: 9px; background: #15243a; }
+    .basket-field strong { display: block; margin-bottom: 5px; color: #ffb28e; font-size: 13px; }
+    .basket-field span { display: block; color: #e0e9f4; font-size: 15px; line-height: 1.4; white-space: pre-wrap; }
+    .basket-check-title { margin: 17px 0 7px; font-size: 16px; }
+    .basket-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 13px; margin: 0; padding: 0; list-style: none; }
+    .basket-checks li { padding: 5px 0; color: #c4d2e3; font-size: 14px; line-height: 1.35; }
+    .basket-checks li.pass { color: #91e2ba; }
+    .basket-checks li.fail { color: #ffaaa9; }
     .scenario-caption { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
     .scenario-caption strong { color: var(--text); }
     .presenter-settings { margin: 15px 0 0; border-top: 1px solid var(--border); padding-top: 11px; color: var(--muted); font-size: 12px; }
@@ -255,6 +284,8 @@
       .slide-focus-actions { width: 100%; }
       .stage-content { grid-template-columns: 1fr; }
       .stage-comparison { grid-template-columns: 1fr; }
+      .basket-head, .basket-grid, .basket-fields, .basket-checks { display: grid; grid-template-columns: 1fr; }
+      .basket-list { max-height: 300px; }
       .trace-fields { grid-template-columns: 1fr; }
       .trace-viewer-head { align-items: flex-start; flex-direction: column; }
       .shell { padding: 18px 15px 32px; }
@@ -302,6 +333,11 @@
           </div>
           <div id="architecture-map" class="architecture-map" aria-label="Компоненты системы"></div>
         </div>
+        <section id="basket-section" class="basket-section" aria-labelledby="basket-title" hidden>
+          <div class="basket-head"><div><h3 id="basket-title">Корзина качества</h3><p>Какие синтетические сценарии запускаем и что должно получиться.</p></div><button id="basket-run" class="button primary" type="button">Прогнать корзину</button></div>
+          <p id="basket-summary" class="basket-summary">Загружаю сценарии…</p>
+          <div class="basket-grid"><div id="basket-list" class="basket-list" role="tablist" aria-label="Сценарии корзины"></div><article id="basket-detail" class="basket-detail" aria-live="polite"></article></div>
+        </section>
         <div id="stage-comparison" class="stage-comparison" hidden aria-label="Результат до и после изменения архитектуры"></div>
       </div>
     </section>
@@ -382,6 +418,8 @@
         cycleSlideNav: $("cycle-slide-nav"), slideFocus: $("slide-focus"), slideFocusKicker: $("slide-focus-kicker"),
         slideFocusTitle: $("slide-focus-title"), slideFocusDemo: $("slide-focus-demo"), slideFocusResult: $("slide-focus-result"),
         slideRun: $("slide-run"), slideJump: $("slide-jump"),
+        basketSection: $("basket-section"), basketSummary: $("basket-summary"), basketList: $("basket-list"),
+        basketDetail: $("basket-detail"), basketRun: $("basket-run"),
         tracePrev: $("trace-prev"), traceNext: $("trace-next"), tracePosition: $("trace-position"),
         traceViewerTitle: $("trace-viewer-title"), traceViewerSubtitle: $("trace-viewer-subtitle"),
         traceInput: $("trace-input"), traceCall: $("trace-call"), traceObservation: $("trace-observation"), traceCheck: $("trace-check")
@@ -395,6 +433,9 @@
       let selectedStage = null;
       let baselineState = null;
       let lastComparison = null;
+      let basketSpec = null;
+      let basketReport = null;
+      let selectedBasketId = null;
 
       const fallbackStages = [
         { id: "cycle", title: "Агентский цикл", problem: "Одного ответа модели недостаточно: задачу приходится разбивать на шаги и проверять результат каждого.", component: "Планирование, выбор шага и проверка в Agent Runtime", change: "В трейсе видны последовательные вызовы инструментов и решение продолжить или завершить.", components: ["chat", "runtime", "inference"], execution: "model", scenario: { id: "kometa", label: "Сквозной запрос про «Комету»" } },
@@ -454,8 +495,8 @@
       function syncPromptMode() {
         const fixed = isDiagnosticScenario() && selectedStage?.id !== "state";
         ui.provider.disabled = fixed;
-        ui.prompt.readOnly = fixed || (ui.provider.value === "scripted" && selectedStage?.execution === "model");
-        ui.prompt.title = ui.prompt.readOnly ? "Подготовленный сценарий воспроизводит одну проблему из доклада" : "";
+        ui.prompt.readOnly = fixed || selectedStage?.id === "eval" || (ui.provider.value === "scripted" && selectedStage?.execution === "model");
+        ui.prompt.title = selectedStage?.id === "eval" ? "У каждого кейса корзины свой зафиксированный запрос" : ui.prompt.readOnly ? "Подготовленный сценарий воспроизводит одну проблему из доклада" : "";
       }
       function stageById(id) { return architectureStages.find(stage => stage.id === id) || null; }
       function scenarioId(stage) {
@@ -543,6 +584,61 @@
         ui.slideJump.hidden = !hasResult;
         ui.slideJump.textContent = scenario.focus_target === "state" ? "Открыть состояние сервисов" : scenario.focus_target === "comparison" ? "Открыть сравнение" : `Открыть шаг ${focusStepIndex(scenario) + 1}`;
       }
+      function basketValue(value) {
+        if (Array.isArray(value)) return value.join("\n");
+        return text(value);
+      }
+      function renderBasket() {
+        ui.basketSection.hidden = selectedStage?.id !== "eval";
+        if (ui.basketSection.hidden) return;
+        const scenarios = basketSpec?.scenarios || [];
+        if (!scenarios.length) {
+          ui.basketSummary.textContent = "Сценарии корзины пока недоступны.";
+          empty(ui.basketList, "Корзина не загружена", "Проверьте соединение со стендом.");
+          ui.basketDetail.replaceChildren();
+          return;
+        }
+        if (!scenarios.some(item => item.id === selectedBasketId)) selectedBasketId = scenarios[0].id;
+        const total = basketReport?.total;
+        ui.basketSummary.textContent = total === scenarios.length
+          ? `${basketReport.passed} / ${total} сценариев прошли все проверки · ${basketReport.pass_rate_pct}% · критических нарушений: ${basketReport.critical_violations}`
+          : `${scenarios.length} сценариев · каждый в отдельном тестовом мире\nМетрика: ${basketSpec.metric || "кейс проходит, только если выполнены все проверки"}`;
+        ui.basketList.replaceChildren();
+        scenarios.forEach(item => {
+          const result = basketReport?.scenarios?.find(caseResult => caseResult.id === item.id);
+          const button = element("button", "basket-case");
+          button.type = "button";
+          button.role = "tab";
+          button.setAttribute("aria-selected", item.id === selectedBasketId ? "true" : "false");
+          const slides = Array.isArray(item.slides) ? item.slides : [];
+          const adjacent = slides.every((number, index) => index === 0 || number === slides[index - 1] + 1);
+          const slideLabel = slides.length > 1 ? `Слайды ${adjacent ? `${slides[0]}–${slides.at(-1)}` : slides.join(", ")}` : slides.length ? `Слайд ${slides[0]}` : "";
+          button.append(element("small", "", `${stageById(item.stage)?.title || item.stage} · ${slideLabel}`), document.createTextNode(item.title || item.id));
+          if (result) button.append(element("span", `basket-case-status ${result.passed ? "pass" : "fail"}`, result.passed ? "✓" : "✕"));
+          button.addEventListener("click", () => { selectedBasketId = item.id; renderBasket(); });
+          ui.basketList.append(button);
+        });
+        const item = scenarios.find(entry => entry.id === selectedBasketId);
+        const result = basketReport?.scenarios?.find(caseResult => caseResult.id === item.id);
+        ui.basketDetail.replaceChildren();
+        const meta = element("div", "basket-detail-meta", `${stageById(item.stage)?.title || item.stage || "Сценарий"}${result ? ` · ${result.passed ? "Пройден" : "Провален"}` : " · до запуска"}`);
+        if (item.critical) meta.append(element("span", "basket-critical", "Критический"));
+        ui.basketDetail.append(meta, element("h4", "", item.title || item.id));
+        const fields = element("div", "basket-fields");
+        for (const [label, value] of [["Запрос пользователя", item.prompt], ["Исходные данные", item.fixture], ["Условие опыта", item.fault], ["Ожидаемый результат", item.expected]]) {
+          const field = element("div", "basket-field");
+          field.append(element("strong", "", label), element("span", "", basketValue(value) || "—"));
+          fields.append(field);
+        }
+        ui.basketDetail.append(fields, element("h5", "basket-check-title", result ? "Фактические проверки" : "Что проверим"));
+        const checks = element("ul", "basket-checks");
+        (item.checks || []).forEach(label => {
+          const passed = result?.checks?.[label];
+          const symbol = passed === true ? "✓" : passed === false ? "✕" : "○";
+          checks.append(element("li", passed === true ? "pass" : passed === false ? "fail" : "", `${symbol} ${label}`));
+        });
+        ui.basketDetail.append(checks);
+      }
       function renderArchitectureMap() {
         const index = architectureStages.findIndex(stage => stage.id === selectedStage?.id);
         const stageComponents = stage => [...(stage.components || []), ...(stage.added_components || stage.new_components || [])];
@@ -587,20 +683,21 @@
         ui.stageExecution.textContent = stageLabel(stage);
         const label = typeof scenario === "object" ? scenario.label : "";
         ui.scenarioCaption.replaceChildren();
-        ui.scenarioCaption.append(element("strong", "", "Сценарий: "), document.createTextNode(label || scenarioId(stage)));
+        ui.scenarioCaption.append(element("strong", "", stage.id === "eval" ? "Корзина: " : "Сценарий: "), document.createTextNode(stage.id === "eval" ? "запрос и данные указаны в карточке каждого кейса; поле выше не влияет на прогон" : label || scenarioId(stage)));
         ui.actionControls.hidden = stage.id !== "cycle" || isDiagnosticScenario();
         if (stage.id === "state" && scenario?.id === "approval_gate") {
           $("mode-safe").checked = true;
           ui.fault.checked = false;
         }
         ui.compare.hidden = !(stage.id === "state" && scenario?.demo_action === "compare") && stage.id !== "eval";
-        ui.run.hidden = scenario?.demo_action === "compare";
+        ui.run.hidden = scenario?.demo_action === "compare" || stage.id === "eval";
         ui.run.textContent = scenario?.id === "approval_gate" ? "Подготовить действие" : stage.id === "cycle" && isDiagnosticScenario() ? "Воспроизвести ошибку" : isDiagnosticScenario() ? "Воспроизвести сценарий" : stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
         if (replacePrompt && scenario?.prompt) ui.prompt.value = scenario.prompt;
         renderStageNav();
         renderCycleSlides();
         renderSlideFocus();
         renderArchitectureMap();
+        renderBasket();
         renderStageComparison(currentRun?.stage === stage.id && currentRun?.scenario === scenarioId(stage) ? currentRun.comparison : null);
         syncPromptMode();
         updateButtons();
@@ -650,6 +747,7 @@
         ui.slideRun.disabled = busy || planning;
         ui.reset.disabled = busy || planning;
         ui.eval.disabled = busy || planning;
+        ui.basketRun.disabled = busy || planning;
         ui.compare.disabled = busy || planning;
         ui.approve.disabled = busy || otherStage || !canApprove(currentRun);
         ui.reject.disabled = busy || otherStage || !canApprove(currentRun);
@@ -1098,6 +1196,8 @@
         } else ui.stateDiff.append(element("span", "", "Пока нет изменений"));
       }
       function renderEval(data) {
+        if (data?.basket && Array.isArray(data.scenarios)) basketReport = data;
+        renderBasket();
         const items = data?.scenarios || data?.results || data?.eval?.scenarios || [];
         if (!Array.isArray(items) || !items.length) return empty(ui.evalResults, "Нет результатов", data?.summary || "Система оценки не вернула сценарии.");
         ui.evalResults.replaceChildren();
@@ -1171,6 +1271,7 @@
       function clearScenarioResult() {
         currentRun = null;
         lastComparison = null;
+        basketReport = null;
         if (pollTimer) clearTimeout(pollTimer);
         try { localStorage.removeItem("agent360:lastRunId"); } catch (_) {}
         ui.status.textContent = "Новый сценарий";
@@ -1223,6 +1324,7 @@
         await request("/api/reset", "POST", {});
         currentRun = null;
         lastComparison = null;
+        basketReport = null;
         baselineState = null;
         try { localStorage.removeItem("agent360:lastRunId"); localStorage.removeItem("agent360:baselineState"); } catch (_) {}
         ui.status.textContent = "Новый запуск";
@@ -1245,6 +1347,7 @@
         await refreshState();
         message("Сценарные проверки завершены. Изолированный прогон не меняет этот стенд.", "success");
       }));
+      ui.basketRun.addEventListener("click", () => ui.eval.click());
       ui.compare.addEventListener("click", () => action(async () => {
         message("Готовлю один план для сравнения двух режимов…");
         const result = await request("/api/eval/compare", "POST", { provider: ui.provider.value });
@@ -1289,6 +1392,7 @@
           let architecture;
           try { architecture = await request("/api/architecture"); } catch (_) { architecture = null; }
           architectureStages = Array.isArray(architecture?.stages) && architecture.stages.length ? architecture.stages : fallbackStages;
+          try { basketSpec = await request("/api/eval/basket"); } catch (_) { basketSpec = null; }
           selectStage(architecture?.default_stage || "cycle", true);
           await refreshState();
           try {

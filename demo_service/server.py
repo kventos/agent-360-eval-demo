@@ -72,6 +72,10 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     })
                 elif path == "/api/architecture":
                     self._json(200, architecture_catalog())
+                elif path == "/api/eval/basket":
+                    from .architecture_eval import basket_spec
+
+                    self._json(200, basket_spec())
                 elif path.startswith("/api/filespace/"):
                     from .architecture_lab import FILE_SPACE
 
