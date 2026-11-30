@@ -65,6 +65,22 @@
     .stage-button:hover { border-color: #7798bf; color: var(--text); }
     .stage-button[aria-selected="true"] { border-color: var(--orange); background: #382625; color: #fff1e8; }
     .stage-button[aria-selected="true"] span { color: #ff9e75; }
+    .cycle-slide-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 0 0 18px; padding: 15px; border: 1px solid #40506b; border-radius: 12px; background: #0e1728; }
+    .cycle-slide-nav[hidden] { display: none; }
+    .cycle-slide-button { min-height: 76px; padding: 11px 13px; border: 1px solid #50627d; border-radius: 10px; background: #162237; color: #d3e2f1; text-align: left; font-size: 15px; font-weight: 800; }
+    .cycle-slide-button small { display: block; margin-bottom: 5px; color: #9fb6cf; font-size: 11px; font-weight: 850; letter-spacing: .06em; text-transform: uppercase; }
+    .cycle-slide-button[aria-selected="true"] { border-color: #ff8a61; background: #392523; color: #fff2eb; box-shadow: inset 0 0 0 1px #ff8a6180; }
+    .cycle-slide-button[aria-selected="true"] small { color: #ffad89; }
+    .cycle-slide-button.issue:not([aria-selected="true"]) { border-color: #81494f; }
+    .slide-focus { display: flex; justify-content: space-between; align-items: center; gap: 22px; margin: 0 0 18px; padding: 20px 22px; border: 2px solid #b85d69; border-radius: 13px; background: linear-gradient(110deg, #34202b, #1b2032); }
+    .slide-focus[hidden] { display: none; }
+    .slide-focus-copy { min-width: 0; }
+    .slide-focus-kicker { color: #ff9ca2; font-size: 11px; font-weight: 850; letter-spacing: .1em; text-transform: uppercase; }
+    .slide-focus h3 { margin: 4px 0 8px; color: #fff1ef; font-size: clamp(22px, 2.2vw, 31px); line-height: 1.15; }
+    .slide-focus p { margin: 0; color: #dfc7cf; font-size: 15px; }
+    .slide-focus-result { margin-top: 9px; color: #f9d5bd; font-size: 13px; font-weight: 750; }
+    .slide-focus-actions { display: grid; gap: 8px; min-width: 210px; }
+    .slide-focus-actions .button { width: 100%; }
     .stage-content { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.35fr); gap: 20px; align-items: start; }
     .stage-summary { display: grid; gap: 12px; }
     .stage-field { display: grid; gap: 5px; }
@@ -234,6 +250,9 @@
     }
     @media (max-width: 720px) {
       .stage-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cycle-slide-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; }
+      .slide-focus { align-items: stretch; flex-direction: column; }
+      .slide-focus-actions { width: 100%; }
       .stage-content { grid-template-columns: 1fr; }
       .stage-comparison { grid-template-columns: 1fr; }
       .trace-fields { grid-template-columns: 1fr; }
@@ -269,6 +288,11 @@
       <div class="panel-head"><div><h2 id="architecture-title">Версия архитектуры</h2><p>Выберите этап, запустите тот же сценарий и проверьте наблюдаемый результат.</p></div><span id="architecture-step" class="count"></span></div>
       <div class="panel-body">
         <div id="stage-nav" class="stage-nav" role="tablist" aria-label="Этапы архитектуры"></div>
+        <div id="cycle-slide-nav" class="cycle-slide-nav" role="tablist" aria-label="Отдельные слайды про агентский цикл" hidden></div>
+        <section id="slide-focus" class="slide-focus" aria-labelledby="slide-focus-title" hidden>
+          <div class="slide-focus-copy"><div id="slide-focus-kicker" class="slide-focus-kicker"></div><h3 id="slide-focus-title"></h3><p id="slide-focus-demo"></p><div id="slide-focus-result" class="slide-focus-result"></div></div>
+          <div class="slide-focus-actions"><button id="slide-run" class="button primary" type="button">Воспроизвести ошибку</button><button id="slide-jump" class="button" type="button" hidden>Показать проблемный шаг</button></div>
+        </section>
         <div class="stage-content">
           <div class="stage-summary">
             <div class="stage-field"><strong>Проблема</strong><span id="stage-problem"></span></div>
@@ -355,6 +379,9 @@
         stageComponent: $("stage-component"), stageChange: $("stage-change"), stageExecution: $("stage-execution"),
         architectureMap: $("architecture-map"), stageComparison: $("stage-comparison"), scenarioCaption: $("scenario-caption"), actionControls: $("action-controls"),
         cycleScenarioControl: $("cycle-scenario-control"), cycleScenario: $("cycle-scenario"), traceTechnical: $("trace-technical"), traceTechnicalContent: $("trace-technical-content"),
+        cycleSlideNav: $("cycle-slide-nav"), slideFocus: $("slide-focus"), slideFocusKicker: $("slide-focus-kicker"),
+        slideFocusTitle: $("slide-focus-title"), slideFocusDemo: $("slide-focus-demo"), slideFocusResult: $("slide-focus-result"),
+        slideRun: $("slide-run"), slideJump: $("slide-jump"),
         tracePrev: $("trace-prev"), traceNext: $("trace-next"), tracePosition: $("trace-position"),
         traceViewerTitle: $("trace-viewer-title"), traceViewerSubtitle: $("trace-viewer-subtitle"),
         traceInput: $("trace-input"), traceCall: $("trace-call"), traceObservation: $("trace-observation"), traceCheck: $("trace-check")
@@ -447,7 +474,7 @@
         if (!slides.length) return executionLabel(stage);
         const adjacent = slides.every((number, index) => index === 0 || number === slides[index - 1] + 1);
         const range = adjacent && slides.length > 1 ? `${slides[0]}–${slides[slides.length - 1]}` : slides.join(", ");
-        return `${executionLabel(stage)} · слайды ${range}`;
+        return `${executionLabel(stage)} · ${slides.length === 1 ? "слайд" : "слайды"} ${range}`;
       }
       function renderStageNav() {
         ui.stageNav.replaceChildren();
@@ -462,6 +489,44 @@
           button.addEventListener("click", () => selectStage(stage.id));
           ui.stageNav.append(button);
         });
+      }
+      function renderCycleSlides() {
+        ui.cycleSlideNav.hidden = selectedStage?.id !== "cycle";
+        ui.cycleSlideNav.replaceChildren();
+        if (selectedStage?.id !== "cycle") return;
+        scenarioOptions(selectedStage).forEach(scenario => {
+          const chosen = scenario.id === scenarioId(selectedStage);
+          const button = element("button", "cycle-slide-button" + (scenario.id === "kometa" ? "" : " issue"));
+          button.type = "button";
+          button.role = "tab";
+          button.setAttribute("aria-selected", chosen ? "true" : "false");
+          const slideLabel = scenario.slides?.length > 1 ? `Слайды ${scenario.slides[0]}–${scenario.slides.at(-1)}` : `Слайд ${scenario.slides?.[0] || ""}`;
+          button.setAttribute("aria-label", `${slideLabel}: ${scenario.label}`);
+          button.append(element("small", "", scenario.slides?.length > 1 ? `Слайды ${scenario.slides[0]}–${scenario.slides.at(-1)}` : `Слайд ${scenario.slides?.[0] || ""}`));
+          button.append(document.createTextNode(scenario.nav_label || scenario.label || scenario.id));
+          button.addEventListener("click", () => {
+            if (chosen) return;
+            ui.cycleScenario.value = scenario.id;
+            ui.cycleScenario.dispatchEvent(new Event("change"));
+          });
+          ui.cycleSlideNav.append(button);
+        });
+      }
+      function renderSlideFocus() {
+        const scenario = selectedScenario(selectedStage);
+        const diagnostic = isDiagnosticScenario();
+        ui.slideFocus.hidden = !diagnostic;
+        if (!diagnostic) return;
+        const slide = scenario.slides?.[0] || "";
+        const number = scenarioOptions(selectedStage).findIndex(item => item.id === scenario.id);
+        ui.slideFocusKicker.textContent = `Слайд ${slide} · ошибка ${number} из 3`;
+        ui.slideFocusTitle.textContent = scenario.label;
+        ui.slideFocusDemo.textContent = scenario.demo || "Воспроизведи сценарий и открой проблемный шаг.";
+        ui.slideRun.textContent = `Воспроизвести: ${scenario.nav_label || scenario.label}`;
+        const matchingRun = currentRun?.stage === "cycle" && currentRun?.scenario === scenario.id && currentRun?.status === "completed";
+        ui.slideFocusResult.textContent = matchingRun ? scenario.outcome || "Сбой воспроизведён." : "Сценарий ещё не запущен.";
+        ui.slideJump.hidden = !matchingRun;
+        ui.slideJump.textContent = `Открыть шаг ${Number(scenario.focus_step || 0) + 1}`;
       }
       function renderArchitectureMap() {
         const index = architectureStages.findIndex(stage => stage.id === selectedStage?.id);
@@ -493,23 +558,27 @@
           });
           ui.cycleScenario.value = options.some(item => item.id === previous) ? previous : (stage.scenario?.id || options[0]?.id || "kometa");
         }
-        ui.cycleScenarioControl.hidden = stage.id !== "cycle" || options.length < 2;
+        ui.cycleScenarioControl.hidden = true;
         if (isDiagnosticScenario()) ui.provider.value = "scripted";
         const index = architectureStages.findIndex(item => item.id === stage.id);
-        ui.stageNumber.textContent = `${index + 1} / ${architectureStages.length}`;
-        ui.stageProblem.textContent = stage.problem || "Проблема описана в сценарии.";
-        ui.stageComponent.textContent = stage.component || "Компонент выбранного этапа";
-        ui.stageChange.textContent = stage.change || "Сравните трейс и состояние после запуска.";
-        ui.stageExecution.textContent = stageLabel(stage);
         const scenario = selectedScenario(stage);
+        ui.stageNumber.textContent = stage.id === "cycle"
+          ? scenario?.slides?.length > 1 ? `Слайды ${scenario.slides[0]}–${scenario.slides.at(-1)}` : `Слайд ${scenario?.slides?.[0] || 11}`
+          : `${index + 1} / ${architectureStages.length}`;
+        ui.stageProblem.textContent = scenario?.problem || stage.problem || "Проблема описана в сценарии.";
+        ui.stageComponent.textContent = scenario?.component || stage.component || "Компонент выбранного этапа";
+        ui.stageChange.textContent = scenario?.change || stage.change || "Сравните трейс и состояние после запуска.";
+        ui.stageExecution.textContent = stageLabel(stage);
         const label = typeof scenario === "object" ? scenario.label : "";
         ui.scenarioCaption.replaceChildren();
         ui.scenarioCaption.append(element("strong", "", "Сценарий: "), document.createTextNode(label || scenarioId(stage)));
         ui.actionControls.hidden = stage.id !== "state" && !(stage.id === "cycle" && !isDiagnosticScenario()) && !(currentRun?.proposal && currentRun?.stage === stage.id && currentRun?.scenario === scenarioId(stage));
         ui.compare.hidden = stage.id !== "state" && stage.id !== "eval";
-        ui.run.textContent = isDiagnosticScenario() ? "Показать сбой по шагам" : stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
+        ui.run.textContent = isDiagnosticScenario() ? "Воспроизвести ошибку" : stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
         if (replacePrompt && scenario?.prompt) ui.prompt.value = scenario.prompt;
         renderStageNav();
+        renderCycleSlides();
+        renderSlideFocus();
         renderArchitectureMap();
         renderStageComparison(currentRun?.stage === stage.id && currentRun?.scenario === scenarioId(stage) ? currentRun.comparison : null);
         syncPromptMode();
@@ -557,6 +626,7 @@
         const planning = currentRun?.status === "running";
         const otherStage = Boolean(currentRun?.stage && selectedStage?.id && currentRun.stage !== selectedStage.id);
         ui.run.disabled = busy || planning;
+        ui.slideRun.disabled = busy || planning;
         ui.reset.disabled = busy || planning;
         ui.eval.disabled = busy || planning;
         ui.compare.disabled = busy || planning;
@@ -922,6 +992,9 @@
         currentRun = run;
         if (run.stage === "cycle" && run.scenario && [...ui.cycleScenario.options].some(option => option.value === run.scenario)) ui.cycleScenario.value = run.scenario;
         if (run.stage && changedRun && stageById(run.stage)) selectStage(run.stage, false);
+        if (changedRun && run.stage === "cycle" && run.scenario !== "kometa" && run.status === "completed") {
+          selectedTraceIndex = Number(selectedScenario(selectedStage)?.focus_step || 0);
+        }
         try { if (runId(run)) localStorage.setItem("agent360:lastRunId", String(runId(run))); } catch (_) {}
         const [statusLabel, statusKind] = statusInfo(run.status);
         const partial = run.stage === "cycle" && Array.isArray(run.trace) && run.trace.some(item => item.kind === "cycle_step" && item.data?.status === "partial");
@@ -935,6 +1008,7 @@
         renderProposal(run.proposal, run.status);
         renderStageComparison(run.stage === selectedStage?.id ? run.comparison : null);
         renderTrace(run.trace);
+        renderSlideFocus();
         if (run.stage === "eval" && (run.eval_report || run.eval?.scenarios)) renderEval(run.eval_report || run.eval);
         ui.actionControls.hidden = selectedStage?.id !== "state" && !(selectedStage?.id === "cycle" && !isDiagnosticScenario()) && !(run.proposal && run.stage === selectedStage?.id && run.scenario === scenarioId(selectedStage));
         if (run.status === "failed") message(friendlyRunError(run.error || "Запуск завершился с ошибкой."), "error");
@@ -1128,19 +1202,25 @@
       }));
       ui.tracePrev.addEventListener("click", () => selectTraceStep(selectedTraceIndex - 1));
       ui.traceNext.addEventListener("click", () => selectTraceStep(selectedTraceIndex + 1));
+      ui.slideRun.addEventListener("click", () => ui.run.click());
+      ui.slideJump.addEventListener("click", () => {
+        selectTraceStep(Number(selectedScenario(selectedStage)?.focus_step || 0));
+        ui.traceViewerTitle.closest(".trace-viewer").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
       ui.cycleScenario.addEventListener("change", () => {
+        currentRun = null;
+        try { localStorage.removeItem("agent360:lastRunId"); } catch (_) {}
         selectStage("cycle", true);
-        if (currentRun?.stage === "cycle" && currentRun.scenario === scenarioId(selectedStage)) renderRun(currentRun);
-        else {
-          ui.status.textContent = "Новый сценарий";
-          ui.status.className = "status";
-          ui.runId.textContent = "";
-          ui.summary.textContent = "Запустите выбранный сценарий, чтобы увидеть шаги агентского цикла.";
-          renderProposal(null);
-          selectedTraceIndex = 0;
-          renderTrace([]);
-          message("Сценарий выбран. Запустите его и листайте шаги цикла.");
-        }
+        ui.status.textContent = "Новый сценарий";
+        ui.status.className = "status";
+        ui.runId.textContent = "";
+        ui.summary.textContent = isDiagnosticScenario() ? "Нажмите «Воспроизвести ошибку», чтобы увидеть сбой и проверку." : "Запустите запрос, чтобы увидеть шаги агентского цикла.";
+        renderProposal(null);
+        renderStageComparison(null);
+        selectedTraceIndex = 0;
+        renderTrace([]);
+        renderSlideFocus();
+        message(isDiagnosticScenario() ? "Слайд выбран. Ошибка запускается отдельно от остальных." : "Обычный цикл выбран.");
       });
       ui.provider.addEventListener("change", () => { syncPromptMode(); if (selectedStage) ui.stageExecution.textContent = stageLabel(selectedStage); });
 
