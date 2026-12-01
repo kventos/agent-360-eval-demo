@@ -26,13 +26,15 @@ class ModelProbeTest(unittest.TestCase):
             "kind": "cycle_step",
             "data": {
                 "title": "Нашли решение в файле",
+                "model_context_mode": "targeted_excerpt",
                 "result_summary": "Найдено: 3 декабря, 11:00 МСК",
                 "next_step": "Ответить, что встреча 3 декабря",
             },
         }
+        bad_step = {"kind": "cycle_step", "data": {**step["data"], "model_context_mode": "naive_cut"}}
 
         before = build_probe_payload(
-            "Подготовь к встрече", "cycle", "large_response", step,
+            "Подготовь к встрече", "cycle", "large_response_bad", bad_step,
             {"full_file": full_file}, override_context=first_cut,
         )
         after = build_probe_payload(
@@ -81,7 +83,10 @@ class ModelProbeTest(unittest.TestCase):
 
     def test_large_file_requires_explicit_context(self) -> None:
         with self.assertRaises(ValueError):
-            build_probe_payload("Вопрос", "cycle", "large_response", {}, {})
+            build_probe_payload(
+                "Вопрос", "cycle", "large_response",
+                {"data": {"model_context_mode": "targeted_excerpt"}}, {},
+            )
 
     def test_parse_compact_response(self) -> None:
         answer = {
@@ -130,21 +135,22 @@ class ModelProbeTest(unittest.TestCase):
                 )
             try:
                 self.assertEqual(run["status"], "completed", run.get("error"))
-                self.assertEqual(len(sent_contexts), 2)
+                self.assertEqual(len(sent_contexts), 3)
                 self.assertNotIn("3 декабря", sent_contexts[0])
-                self.assertIn("3 декабря", sent_contexts[1])
+                self.assertNotIn("3 декабря", sent_contexts[1])
+                self.assertIn("3 декабря", sent_contexts[2])
                 probes = [item["data"] for item in run["trace"] if item["kind"] == "model_probe"]
-                self.assertEqual([item["response_id"] for item in probes], ["test-response-1", "test-response-2"])
-                self.assertEqual([item["parsed_answer"]["has_enough_evidence"] for item in probes], [False, True])
+                self.assertEqual([item["response_id"] for item in probes], ["test-response-1", "test-response-2", "test-response-3"])
+                self.assertEqual([item["parsed_answer"]["has_enough_evidence"] for item in probes], [False, False, True])
                 steps = [item["data"] for item in run["trace"] if item["kind"] == "cycle_step"]
-                self.assertEqual([step["model_exchange"]["mode"] for step in steps], ["actual", "actual"])
+                self.assertEqual([step["model_exchange"]["mode"] for step in steps], ["actual", "actual", "actual"])
                 file_path = Path(__file__).resolve().parents[1] / "demo_service/data/file-space" / f"{run['id']}.txt"
                 self.assertTrue(file_path.exists())
                 self.assertEqual(
-                    probes[0]["file_snapshot"]["sha256"],
+                    probes[2]["file_snapshot"]["sha256"],
                     hashlib.sha256(file_path.read_bytes()).hexdigest(),
                 )
-                self.assertGreater(probes[0]["file_snapshot"]["final_decision_offset"], 1200)
+                self.assertGreater(probes[2]["file_snapshot"]["final_decision_offset"], 1200)
             finally:
                 file_path = Path(__file__).resolve().parents[1] / "demo_service/data/file-space" / f"{run['id']}.txt"
                 file_path.unlink(missing_ok=True)

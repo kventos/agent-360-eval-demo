@@ -77,7 +77,12 @@ def build_probe_payload(
     if not isinstance(scenario, str) or not scenario:
         raise ValueError("scenario must be nonempty")
 
-    if stage == "cycle" and scenario == "large_response":
+    file_fragment_step = (
+        stage == "cycle"
+        and scenario in {"large_response", "large_response_bad"}
+        and _step_data(step).get("model_context_mode") in {"naive_cut", "targeted_excerpt"}
+    )
+    if file_fragment_step:
         if override_context is None:
             raise ValueError("large_response requires the exact model context")
         content = (

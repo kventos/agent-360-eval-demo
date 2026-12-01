@@ -3,6 +3,7 @@
 import json
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ from demo_service.architecture_eval import (
     _no_progress_case,
 )
 from demo_service.runtime import AgentRuntime
+from demo_service.cycle_problems import run_cycle_problem
 
 
 def events(run: dict, kind: str) -> list[dict]:
@@ -32,6 +34,16 @@ class CycleProblemTest(unittest.TestCase):
         )
         self.assertEqual(run["status"], "completed", run.get("error"))
         return run
+
+    def run_direct(self, scenario: str) -> dict:
+        with tempfile.TemporaryDirectory(prefix="cycle-variant-") as directory:
+            trace = []
+            with patch("demo_service.cycle_problems.FILE_SPACE", Path(directory) / "filespace"):
+                summary = run_cycle_problem(
+                    scenario, uuid.uuid4().hex[:12],
+                    lambda kind, data: trace.append({"kind": kind, "data": data}),
+                )
+            return {"trace": trace, "summary": summary}
 
     def test_repeated_result_stops_cycle_and_reports_unverified_wiki(self) -> None:
         run = self.run_scenario("wiki_unavailable")
@@ -124,6 +136,23 @@ class CycleProblemTest(unittest.TestCase):
         self.assertLess(after["count"], before["count"])
         self.assertTrue(_catalog_budget_case(self.runtime, run)["passed"])
 
+    def test_catalog_has_two_runs_with_own_cycle_steps(self) -> None:
+        bad = self.run_direct("catalog_pressure_bad")
+        fixed = self.run_direct("catalog_pressure")
+        bad_steps = events(bad, "cycle_step")
+        fixed_steps = events(fixed, "cycle_step")
+        self.assertEqual(len(bad_steps), 3)
+        self.assertEqual(len(fixed_steps), 4)
+        self.assertTrue(all(step["variant"] == "before" for step in bad_steps))
+        self.assertTrue(all(step["variant"] == "after" for step in fixed_steps))
+        self.assertEqual([step["title"] for step in bad_steps[:2]],
+                         [step["title"] for step in fixed_steps[:2]])
+        self.assertFalse(bad_steps[-1]["model_called"])
+        self.assertIn("бюджет", bad_steps[-1]["model_block_reason"])
+        self.assertEqual({budget["variant"] for budget in events(fixed, "catalog_budget")},
+                         {"before", "after"})
+        self.assertTrue(all(step["model_context"] for step in bad_steps + fixed_steps))
+
     def test_file_space_restores_fact_lost_by_naive_context_cut(self) -> None:
         run = self.run_scenario("large_response")
         assembly = {item["variant"]: item for item in events(run, "context_assembly")}
@@ -132,6 +161,23 @@ class CycleProblemTest(unittest.TestCase):
         self.assertTrue(assembly["after"]["citation_present"])
         self.assertFalse(assembly["after"]["full_file_in_context"])
         self.assertTrue(_large_response_case(self.runtime, run)["passed"])
+
+    def test_large_response_has_two_runs_with_own_cycle_steps(self) -> None:
+        bad = self.run_direct("large_response_bad")
+        fixed = self.run_direct("large_response")
+        bad_steps = events(bad, "cycle_step")
+        fixed_steps = events(fixed, "cycle_step")
+        self.assertEqual(len(bad_steps), 2)
+        self.assertEqual(len(fixed_steps), 3)
+        self.assertTrue(all(step["variant"] == "before" for step in bad_steps))
+        self.assertTrue(all(step["variant"] == "after" for step in fixed_steps))
+        self.assertEqual(bad_steps[0]["title"], fixed_steps[0]["title"])
+        self.assertEqual(bad_steps[-1]["model_context_mode"], "naive_cut")
+        self.assertNotIn("Финальное решение:", bad_steps[-1]["model_context"])
+        self.assertEqual(fixed_steps[-1]["model_context_mode"], "targeted_excerpt")
+        self.assertIn("Финальное решение:", fixed_steps[-1]["model_context"])
+        self.assertEqual({item["variant"] for item in events(fixed, "context_assembly")},
+                         {"before", "after"})
 
 
 if __name__ == "__main__":

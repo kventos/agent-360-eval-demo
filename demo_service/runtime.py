@@ -713,7 +713,10 @@ class AgentRuntime:
         if stage == "cycle":
             # The comparison's failing run is launched from the same public tile.
             allowed_scenarios.add("wiki_unavailable_bad")
-        if scenario not in allowed_scenarios:
+        paired_baseline = scenario.endswith("_bad") and scenario[:-4] in {
+            item["id"] for item in stage_meta.get("scenarios", []) if item.get("demo")
+        }
+        if scenario not in allowed_scenarios and not paired_baseline:
             raise ValueError("Сценарий не соответствует этапу архитектуры")
         if stage == "state" and scenario == "timeout_after_commit":
             raise ValueError("Сравнение таймаута запускается через /api/eval/compare")
@@ -802,13 +805,26 @@ class AgentRuntime:
         progress_comparison = stage == "cycle" and scenario in {
             "wiki_unavailable", "wiki_unavailable_bad",
         }
+        paired_base = scenario.removesuffix("_bad")
+        paired_scenarios = {
+            "cycle": {"wiki_unavailable", "catalog_pressure", "large_response"},
+            "search": {"semantic_paraphrase", "stale_private"},
+            "trust": {"conflicting_dates", "prompt_injection"},
+            "memory": {"one_off_preference"},
+            "tools": {"ambiguous_contract", "catalog_scope", "file_space"},
+        }
+        accumulate_observations = paired_base in paired_scenarios.get(stage, set())
+        run_variant = "before" if scenario.endswith("_bad") else "after"
         file_content: str | None = None
         file_path = Path(__file__).parent / "data" / "file-space" / f"{run_id}.txt"
-        if scenario in {"large_response", "file_space"}:
+        if scenario in {"large_response", "large_response_bad", "file_space", "file_space_bad"}:
             file_content = file_path.read_text(encoding="utf-8")
 
         for item in run["trace"]:
-            if item["kind"] != logical_kind:
+            if item["kind"] != logical_kind or "iteration" not in item["data"] or "title" not in item["data"]:
+                event_variant = item["data"].get("variant")
+                if accumulate_observations and event_variant and event_variant != run_variant:
+                    continue
                 if (stage == "cycle" and item["kind"] == "cycle"
                         and item["data"].get("variant") == "before"):
                     # The baseline failure is a separate counterfactual world.
@@ -820,12 +836,13 @@ class AgentRuntime:
 
             step = item["data"]
             variant = step.get("variant")
-            if stage == "cycle" and scenario == "catalog_pressure" and variant == "before":
+            if step.get("model_called") is False:
+                reason = step.get("model_block_reason") or "Проверка остановила вызов до отправки запроса."
                 self._trace(run_id, "model_probe", {
                     "step_ordinal": step_ordinal, "mode": "not_called",
                     "exchange": {
                         "mode": "not_called",
-                        "input": "Полный каталог остановлен проверкой учебного бюджета до отправки запроса.",
+                        "input": f"Планируемый контекст:\n{step.get('model_context', '')}\n\nПричина остановки: {reason}",
                         "output": "Ответа модели нет: вызова OpenAI API на этом шаге не было.",
                         "note": "Это отказ харнесса до вызова модели, а не ошибка модели.",
                     },
@@ -834,21 +851,12 @@ class AgentRuntime:
                 observations = []
                 continue
 
-            override_context: str | None = None
+            override_context: str | None = step.get("model_context")
             file_snapshot: dict[str, Any] | None = None
-            if file_content is not None:
+            if file_content is not None and step.get("model_context_mode") in {"naive_cut", "targeted_excerpt", "full_file"}:
                 decision_at = file_content.find("Финальное решение:")
-                if stage == "cycle" and scenario == "large_response":
-                    if variant == "before":
-                        override_context = file_content[:1200]
-                    else:
-                        excerpt = file_content[decision_at:decision_at + 350]
-                        override_context = f"Фрагмент из [f-kometa-large]:\n{excerpt}"
-                elif stage == "tools" and scenario == "file_space":
-                    override_context = (
-                        file_content if variant == "before"
-                        else file_content[decision_at:decision_at + 350]
-                    )
+                if override_context is None:
+                    override_context = file_content if variant == "before" else file_content[decision_at:decision_at + 350]
                 file_snapshot = {
                     "characters": len(file_content),
                     "sha256": hashlib.sha256(file_content.encode("utf-8")).hexdigest(),
@@ -933,7 +941,7 @@ class AgentRuntime:
                 "exchange": exchange,
             })
             step_ordinal += 1
-            if not progress_comparison:
+            if not accumulate_observations:
                 observations = []
 
     def resume_run(self, run_id: str, background: bool = False) -> dict[str, Any]:
@@ -980,7 +988,7 @@ class AgentRuntime:
                 logical_kind = "cycle_step" if run["stage"] in {"cycle", "state"} else "cycle"
                 ordinal = 0
                 for item in run["trace"]:
-                    if item["kind"] == logical_kind:
+                    if item["kind"] == logical_kind and "iteration" in item["data"] and "title" in item["data"]:
                         if ordinal in probes:
                             item["data"]["model_exchange"] = probes[ordinal]
                         ordinal += 1

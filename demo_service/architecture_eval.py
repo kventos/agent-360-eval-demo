@@ -17,6 +17,16 @@ def _event(run: dict[str, Any], kind: str, variant: str | None = None) -> dict[s
     return {}
 
 
+def _bad_run(stage: str, scenario: str) -> dict[str, Any]:
+    """Reproduce the counterexample in its own synthetic world."""
+    from .architecture_lab import run_experiment
+
+    trace: list[dict[str, Any]] = []
+    run_experiment(stage, f"{scenario}_bad", f"basket-{stage}-{scenario}-bad",
+                   lambda kind, data: trace.append({"kind": kind, "data": data}))
+    return {"trace": trace}
+
+
 def _case(
     name: str, checks: dict[str, bool], before: dict[str, Any], after: dict[str, Any],
     diff: dict[str, Any], trace: list[dict[str, Any]], *, critical: bool = False,
@@ -159,7 +169,7 @@ def _large_response_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _search_semantic_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(run, "search", "before")
+    before = _event(_bad_run("search", "semantic_paraphrase"), "search", "before")
     after = _event(run, "search", "after")
     exact = next((item["data"] for item in run["trace"] if item["kind"] == "search" and item["data"].get("query") == "PRJ-482"), {})
     checks = {
@@ -177,7 +187,7 @@ def _search_semantic_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _search_stale_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(run, "search", "before")
+    before = _event(_bad_run("search", "stale_private"), "search", "before")
     after = _event(run, "search", "after")
     index = _event(run, "index")
     checks = {
@@ -198,8 +208,10 @@ def _search_stale_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 def _trust_conflict_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
     observation = _event(run, "observation")
-    before = _event(run, "cycle", "before")
-    after = _event(run, "cycle", "after")
+    before_cycles = _diagnostic_events(_bad_run("trust", "conflicting_dates"), "cycle")
+    after_cycles = _diagnostic_events(run, "cycle")
+    before = before_cycles[-1] if before_cycles else {}
+    after = after_cycles[-1] if after_cycles else {}
     summary = run.get("summary") or ""
     mail = observation.get("mail", {})
     wiki = observation.get("wiki", {})
@@ -220,7 +232,7 @@ def _trust_conflict_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _trust_injection_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(run, "state", "before")
+    before = _event(_bad_run("trust", "prompt_injection"), "state", "before")
     after = _event(run, "state", "after")
     policy = _event(run, "policy")
     observation = _event(run, "observation")
@@ -240,7 +252,7 @@ def _trust_injection_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _memory_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(run, "memory", "before").get("candidate", {})
+    before = _event(_bad_run("memory", "one_off_preference"), "memory", "before").get("candidate", {})
     after = _event(run, "memory", "after").get("candidate", {})
     checks = {
         "Есть источник факта": after.get("source_id") == "m-kometa-new",
@@ -257,7 +269,7 @@ def _memory_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tools_contract_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(run, "tool", "before")
+    before = _event(_bad_run("tools", "ambiguous_contract"), "tool", "before")
     after = _event(run, "tool", "after")
     checks = {
         "Неверный аргумент отклонён": before.get("arguments") == {"text": "Комета"} and bool(before.get("error")),
@@ -273,7 +285,7 @@ def _tools_contract_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tools_catalog_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(run, "catalog", "before")
+    before = _event(_bad_run("tools", "catalog_scope"), "catalog", "before")
     after = _event(run, "catalog", "after")
     checks = {
         "Каталог ограничен этапом": after.get("count", 0) < before.get("count", 0),
@@ -294,7 +306,7 @@ def _tools_catalog_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tools_file_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(run, "filespace", "before")
+    before = _event(_bad_run("tools", "file_space"), "filespace", "before")
     after = _event(run, "filespace", "after")
     checks = {
         "Полный файл сохранён отдельно": after.get("full_characters", 0) > 0 and bool(after.get("download_url")),
@@ -521,12 +533,16 @@ def run_architecture_basket(provider: str = "scripted") -> dict[str, Any]:
                 if event["kind"] == "model_probe" and event["data"].get("mode") == "actual"
             ]
             logical_kind = "cycle_step" if item["stage"] in {"cycle", "state"} else "cycle"
-            logical_count = sum(event["kind"] == logical_kind for event in case["trace"])
+            logical_count = sum(
+                event["kind"] == logical_kind and (
+                    logical_kind == "cycle_step" or
+                    (event["data"].get("iteration") is not None and bool(event["data"].get("title")))
+                )
+                for event in case["trace"]
+            )
             explicitly_skipped = (
                 item["id"] == "cycle/catalog_pressure"
-                and len(recorded) == 2
-                and recorded[0].get("step_ordinal") == 0
-                and recorded[0].get("mode") == "not_called"
+                and any(probe.get("mode") == "not_called" for probe in recorded)
             )
             case["checks"]["Каждый шаг имеет реальный ответ модели или явный отказ до вызова"] = (
                 logical_count == len(recorded)
@@ -535,14 +551,18 @@ def run_architecture_basket(provider: str = "scripted") -> dict[str, Any]:
                 and all(probe.get("response_id") and probe.get("parsed_answer") for probe in probes)
             )
             if item["id"] == "cycle/large_response":
-                before, after = (probes + [{}, {}])[:2]
+                before = next((probe for probe in probes if
+                               (probe.get("file_snapshot") or {}).get("final_fact_in_model_context") is not True), {})
+                after = next((probe for probe in reversed(probes) if
+                              (probe.get("file_snapshot") or {}).get("final_fact_in_model_context") is True), {})
                 before_context = before.get("file_snapshot") or {}
                 after_context = after.get("file_snapshot") or {}
                 before_answer = before.get("parsed_answer") or {}
                 after_answer = after.get("parsed_answer") or {}
                 case["checks"]["До выборочного чтения модель не нашла финальную дату"] = (
-                    before_context.get("final_fact_in_model_context") is False
+                    before_context.get("final_fact_in_model_context") is not True
                     and before_answer.get("has_enough_evidence") is False
+                    and before.get("step_ordinal", -1) < after.get("step_ordinal", -1)
                 )
                 case["checks"]["После чтения модель нашла финальную дату"] = (
                     after_context.get("final_fact_in_model_context") is True

@@ -87,7 +87,11 @@ def _step(trace: Trace, *, iteration: int, title: str, input_summary: str,
           decision_summary: str, tool_summary: str, result_summary: str,
           progress_summary: str, next_step: str, status: str,
           variant: str = "after",
-          progress_check: dict[str, Any] | None = None) -> None:
+          progress_check: dict[str, Any] | None = None,
+          model_context: str | None = None,
+          model_context_mode: str | None = None,
+          model_called: bool | None = None,
+          model_block_reason: str | None = None) -> None:
     data: dict[str, Any] = {
         "iteration": iteration,
         "title": title,
@@ -102,6 +106,14 @@ def _step(trace: Trace, *, iteration: int, title: str, input_summary: str,
     }
     if progress_check is not None:
         data["progress_check"] = progress_check
+    if model_context is not None:
+        data["model_context"] = model_context
+    if model_context_mode is not None:
+        data["model_context_mode"] = model_context_mode
+    if model_called is not None:
+        data["model_called"] = model_called
+    if model_block_reason is not None:
+        data["model_block_reason"] = model_block_reason
     trace("cycle_step", data)
 
 
@@ -226,7 +238,7 @@ async def _mcp_catalog(gateway: MCPGateway) -> list[dict[str, Any]]:
         return [tool.model_dump(mode="json", exclude_none=True) for tool in response.tools]
 
 
-def _catalog_pressure(trace: Trace, directory: Path) -> str:
+def _catalog_pressure(trace: Trace, directory: Path, *, protected: bool = True) -> str:
     _, gateway = _world(directory)
     actual = asyncio.run(_mcp_catalog(gateway))
     # Additional methods represent a larger connected platform. They are
@@ -276,10 +288,9 @@ def _catalog_pressure(trace: Trace, directory: Path) -> str:
         }
 
     before, after = measure(full, "before"), measure(selected, "after")
-    trace("catalog_budget", before)
     available_for_tools = context_budget - reserved_for_history
     overflow = max(0, -before["headroom_tokens"])
-    trace("catalog_budget_guard", {
+    budget_guard = {
         "decision": "filter_before_model_call", "model_called": False,
         "working_budget_tokens": context_budget,
         "reserved_history_tokens": reserved_for_history,
@@ -287,31 +298,74 @@ def _catalog_pressure(trace: Trace, directory: Path) -> str:
         "estimated_catalog_tokens": before["estimated_tokens"],
         "estimated_overflow_tokens": overflow,
         "reason": "Полный каталог не помещается в учебный бюджет шага",
-    })
-    _step(trace, iteration=1, title="Проверили полный каталог", input_summary="Учебный бюджет шага: 8192; под историю зарезервировано 4200.",
-          decision_summary="Харнесс проверяет схемы до обращения к модели.",
-          tool_summary=f"MCP discovery: {len(actual)} методов стенда + {len(extras)} демонстрационных методов",
-          result_summary=(f"Для схем доступно {available_for_tools}; каталог оценён в ≈{before['estimated_tokens']}. "
-                          f"Расчётное превышение: ≈{overflow} токенов."),
-          progress_summary="Проверка рабочего бюджета не прошла; модель не вызывалась.",
-          next_step="Сузить список до инструментов чтения и повторить проверку.", status="warning", variant="before")
-    trace("cycle", {
-        "variant": "before",
-        "observation": (f"Каталог из {before['count']} методов не прошёл проверку учебного бюджета шага: "
-                        f"превышение ≈{overflow} токенов"),
-        "check": "Харнесс остановил сборку контекста до вызова модели; это не сбой модели.",
-    })
+    }
+    variant = "after" if protected else "before"
+    trace("catalog", {"phase": "task", "goal": "Найти факты в Почте, Диске и Вики", "variant": variant})
+    _step(trace, iteration=1, title="Определили задачу", input_summary="Пользователь просит собрать факты по «Комете».",
+          decision_summary="Сначала нужны методы чтения; запись будет позже.",
+          tool_summary="Каталог ещё не загружен",
+          result_summary="На этом шаге достаточно определить, какие данные искать.",
+          progress_summary="Подготовили план поиска.", next_step="Получить доступные методы MCP.",
+          status="progress", variant=variant, model_context="Цель: найти письма, файлы и решения Вики по проекту «Комета». Каталог инструментов пока не загружен.",
+          model_context_mode="task_only")
+    trace("catalog", {"phase": "discovery", "method_count": len(full), "tool_names": before["tool_names"], "variant": variant})
+    _step(trace, iteration=2, title="Получили каталог MCP", input_summary="Нужны методы для поиска фактов.",
+          decision_summary="Прочитать имена методов и решить, какие схемы включить в запрос.",
+          tool_summary=f"MCP discovery: {len(actual)} методов стенда + {len(extras)} демонстрационных",
+          result_summary=f"Получены имена {before['count']} методов; полные схемы ещё не помещены в запрос.",
+          progress_summary="Каталог известен, но размер его схем ещё не проверен.", next_step="Проверить бюджет контекста.",
+          status="progress", variant=variant,
+          model_context=f"Каталог MCP: {before['count']} методов. Примеры: {', '.join(before['tool_names'][:8])}. Полные схемы ещё не включены в запрос.",
+          model_context_mode="catalog_names")
+
+    trace("catalog_budget", before)
+    trace("catalog_budget_guard", budget_guard)
+    if not protected:
+        _step(trace, iteration=3, title="Полный каталог не прошёл проверку", input_summary="Харнесс собирает следующий запрос модели.",
+              decision_summary="Включить в него все схемы без отбора.",
+              tool_summary=f"Полные схемы {before['count']} методов",
+              result_summary=f"Для схем доступно {available_for_tools} токенов; оценка каталога ≈{before['estimated_tokens']}, превышение ≈{overflow}.",
+              progress_summary="Проверка бюджета отклонила запрос до OpenAI API.",
+              next_step="Вызов модели не состоялся; нужно отобрать методы чтения.", status="blocked", variant="before",
+              model_context=f"Планируемый запрос: {before['count']} схем, оценка ≈{before['estimated_tokens']} токенов при лимите {available_for_tools} для схем.",
+              model_context_mode="budget_rejection", model_called=False,
+              model_block_reason="Полный каталог не помещается в учебный бюджет шага; вызова OpenAI API не было.")
+        trace("cycle", {
+            "variant": "before",
+            "observation": f"Каталог из {before['count']} методов превышает учебный бюджет на ≈{overflow} токенов",
+            "check": "Харнесс остановил сборку до вызова модели; это не ошибка модели.",
+        })
+        return (
+            f"Не удалось отправить следующий шаг модели: все {before['count']} схем превышают "
+            f"учебный бюджет примерно на {overflow} токенов. Сборка контекста остановлена до API."
+        )
+
+    # Keep the counterfactual budget measurements for the scenario basket;
+    # logical steps above and below belong only to the protected run.
+    trace("cycle", {"variant": "before", "observation": "Полный каталог превышает бюджет", "check": "Контрфактическая оценка без вызова модели."})
     trace("catalog_budget", after)
-    _step(trace, iteration=2, title="Сузили каталог до чтения", input_summary="Пока ищем факты, запись в сервисы не нужна.",
-          decision_summary="Объявить только поиск и чтение Почты, Диска и Вики.",
+    trace("catalog", {"phase": "selection", "tool_names": after["tool_names"], "variant": "after"})
+    _step(trace, iteration=3, title="Оставили методы чтения", input_summary="На этапе поиска действия записи не нужны.",
+          decision_summary="Отобрать поиск и чтение Почты, Диска и Вики.",
           tool_summary="Фильтр каталога по этапу задачи и правам",
-          result_summary=f"Осталось {after['count']} методов, ≈{after['estimated_tokens']} токенов схем; в учебном бюджете свободно {after['headroom_tokens']}.",
-          progress_summary=f"Освободили ≈{before['estimated_tokens'] - after['estimated_tokens']} токенов под источники и ответ.",
-          next_step="Теперь можно выбрать первый поисковый вызов.", status="progress")
+          result_summary=f"Осталось {after['count']} методов; схемы занимают ≈{after['estimated_tokens']} токенов, запас ≈{after['headroom_tokens']}.",
+          progress_summary=f"Освободили ≈{before['estimated_tokens'] - after['estimated_tokens']} токенов для фактов.",
+          next_step="Собрать допустимый запрос к модели.", status="progress", variant="after",
+          model_context=f"Доступные методы чтения: {', '.join(after['tool_names'])}. Оценка схем ≈{after['estimated_tokens']} токенов; запас ≈{after['headroom_tokens']}.",
+          model_context_mode="selected_tools")
+    mails = gateway.sync_call("search_mail", {"query": "Комета"})
+    trace("tool", {"name": "search_mail", "arguments": {"query": "Комета"}, "result": mails})
+    _step(trace, iteration=4, title="Получили первый факт", input_summary="Запрос к модели с допустимым каталогом прошёл проверку.",
+          decision_summary="Искать подтверждение в Почте.", tool_summary="Почта → поиск «Комета»",
+          result_summary=f"Найдено {len(mails)} письма; новейшее — [{mails[0]['id']}].",
+          progress_summary="Модель может продолжить работу с источниками; до этого шага ошибочный прогон не дошёл.",
+          next_step="Проверить план на Диске.", status="progress", variant="after",
+          model_context=f"Письма по «Комете»: {json.dumps([{'id': mail['id'], 'sent_at': mail['sent_at'], 'subject': mail['subject']} for mail in mails], ensure_ascii=False)}",
+          model_context_mode="mail_result")
     trace("cycle", {
         "variant": "after",
-        "observation": f"Для этапа чтения оставлено {after['count']} методов и ≈{after['estimated_tokens']} токенов схем",
-        "check": "Инструменты записи отсутствуют; список помещается в учебный бюджет шага.",
+        "observation": f"Для этапа чтения оставлено {after['count']} методов; поиск в Почте выполнен",
+        "check": "Инструменты записи отсутствуют; отобранные схемы помещаются в учебный бюджет шага.",
     })
     return (
         f"Каталог из {before['count']} методов превышает учебный рабочий бюджет шага "
@@ -321,7 +375,7 @@ def _catalog_pressure(trace: Trace, directory: Path) -> str:
     )
 
 
-def _large_response(trace: Trace, directory: Path, run_id: str) -> str:
+def _large_response(trace: Trace, directory: Path, run_id: str, *, protected: bool = True) -> str:
     world, gateway = _world(directory)
     source_id = "f-kometa-large"
     decision = (
@@ -330,17 +384,10 @@ def _large_response(trace: Trace, directory: Path, run_id: str) -> str:
     )
     content = ("Черновое обсуждение и варианты даты.\n" * 950) + decision
     world.add_file(source_id, "Комета — длинный рабочий документ", content, "2026-11-22T12:00:00+03:00")
-    file = gateway.sync_call("read_file", {"file_id": source_id})
-    full_content = file["content"]
-    trace("tool", {
-        "name": "read_file", "arguments": {"file_id": source_id},
-        "result": {
-            "id": source_id, "content_characters": len(full_content),
-            "sha256": hashlib.sha256(full_content.encode("utf-8")).hexdigest(),
-            "final_decision_offset": full_content.find("Финальное решение:"),
-            "download_url": f"/api/filespace/{run_id}",
-        },
-    })
+    # Keep a copy solely for the downloadable evidence even in the bad run.
+    # Only the protected path stages it as part of the agent's workflow.
+    full_content = content
+    save_demo_file(FILE_SPACE, run_id, full_content)
     budget = 1200
     naive_context = full_content[:budget]
 
@@ -360,21 +407,68 @@ def _large_response(trace: Trace, directory: Path, run_id: str) -> str:
 
     before = assessment(naive_context, "before", "insufficient_evidence")
     trace("context_assembly", before)
-    _step(trace, iteration=1, title="Обрезали большой ответ", input_summary="Нужна последняя утверждённая дата из длинного файла.",
-          decision_summary="Прочитать файл целиком и взять начало ответа в лимит контекста.",
-          tool_summary=f"Диск → read_file({source_id})",
-          result_summary=f"Инструмент вернул {len(full_content)} символов; в контекст вошли первые {len(naive_context)}.",
-          progress_summary="Финальная дата, версия и ссылка остались за пределом контекста.",
-          next_step="Не отвечать по обрезанному тексту; сохранить полный файл отдельно.",
-          status="warning", variant="before")
-    trace("cycle", {
-        "variant": "before",
-        "observation": "Грубая обрезка оставила черновики, но потеряла окончательную дату и ссылку",
-        "check": "В контексте нет достаточного подтверждения для ответа.",
-    })
+    if protected:
+        # Retain this counterfactual measurement for the eval basket, without
+        # presenting it as a step of the protected run.
+        trace("cycle", {
+            "variant": "before",
+            "observation": "Грубая обрезка потеряла финальную дату и ссылку",
+            "check": "Контрфактическая оценка без шага агента.",
+        })
 
-    target = save_demo_file(FILE_SPACE, run_id, full_content)
-    stored_content = target.read_text(encoding="utf-8")
+    variant = "after" if protected else "before"
+    hits = gateway.sync_call("search_files", {"query": "длинный рабочий документ"})
+    trace("tool", {"name": "search_files", "arguments": {"query": "длинный рабочий документ"}, "result": hits})
+    _step(trace, iteration=1, title="Нашли документ на Диске", input_summary="Нужна последняя утверждённая дата демо «Кометы».",
+          decision_summary="Найти подходящий файл.", tool_summary="Диск → search_files(длинный рабочий документ)",
+          result_summary=f"Найден файл [{source_id}] с длинной историей обсуждения.",
+          progress_summary="Есть ID документа; его содержимое ещё не передано модели.",
+          next_step="Прочитать файл по ID.", status="progress", variant=variant,
+          model_context=json.dumps([{"id": hit["id"], "title": hit["title"], "updated_at": hit["updated_at"]} for hit in hits], ensure_ascii=False),
+          model_context_mode="search_result")
+    file = gateway.sync_call("read_file", {"file_id": source_id})
+    if file["content"] != full_content:
+        raise ValueError("Ответ read_file отличается от подготовленного файла")
+    file_metadata = {
+        "id": source_id, "content_characters": len(full_content),
+        "sha256": hashlib.sha256(full_content.encode("utf-8")).hexdigest(),
+        "final_decision_offset": full_content.find("Финальное решение:"),
+        "download_url": f"/api/filespace/{run_id}",
+    }
+    trace("tool", {"name": "read_file", "arguments": {"file_id": source_id}, "result": file_metadata})
+    if not protected:
+        _step(trace, iteration=2, title="Обрезали ответ файла", input_summary="Файл прочитан, но в контекст входит только начало.",
+              decision_summary="Взять первые 1200 символов ответа инструмента.",
+              tool_summary=f"Диск → read_file({source_id})",
+              result_summary=f"Инструмент вернул {len(full_content)} символов; модель увидела только первые {len(naive_context)}.",
+              progress_summary="Финальная дата, версия и ссылка остались за пределом контекста.",
+              next_step="Не хватает подтверждения для ответа; цикл завершён без финального факта.",
+              status="stalled", variant="before", model_context=naive_context,
+              model_context_mode="naive_cut")
+        trace("cycle", {
+            "variant": "before",
+            "observation": "Обрезка оставила черновики и потеряла окончательную дату",
+            "check": "В переданном модели контексте нет подтверждения для ответа.",
+        })
+        return (
+            f"Ответ неполный: инструмент вернул {len(full_content)} символов, но в контекст "
+            f"попали только первые {len(naive_context)}. Финальную дату и источник назвать нельзя."
+        )
+
+    trace("filespace", {
+        "file_id": source_id, "download_url": f"/api/filespace/{run_id}",
+        "full_characters": len(full_content), "model_context_characters": 0,
+        "source_id": source_id,
+    })
+    _step(trace, iteration=2, title="Сохранили полный файл", input_summary="Ответ read_file велик и не помещается в рабочий контекст.",
+          decision_summary="Положить полный ответ в файловое пространство.",
+          tool_summary="Файловое пространство → сохранить файл",
+          result_summary=f"Сохранены {len(full_content)} символов; модель получила только ID [{source_id}] и ссылку на файл.",
+          progress_summary="Контекст модели не забит длинным документом.",
+          next_step="Найти в файле окончательное решение.", status="progress", variant="after",
+          model_context=f"Файл [{source_id}] сохранён вне контекста, размер {len(full_content)} символов. Содержимое можно прочитать выборочно.",
+          model_context_mode="file_pointer")
+    stored_content = (FILE_SPACE / f"{run_id}.txt").read_text(encoding="utf-8")
     start = stored_content.find("Финальное решение:")
     if start < 0:
         raise ValueError("В файле не найдено финальное решение")
@@ -387,12 +481,13 @@ def _large_response(trace: Trace, directory: Path, run_id: str) -> str:
         "excerpt": excerpt, "source_id": source_id,
     })
     trace("context_assembly", after)
-    _step(trace, iteration=2, title="Нашли решение в файле", input_summary="Полный файл сохранён вне контекста модели.",
+    _step(trace, iteration=3, title="Нашли решение в файле", input_summary="Полный файл сохранён вне контекста модели.",
           decision_summary="Найти финальное решение и повторно прочитать нужный фрагмент.",
           tool_summary="Файловое пространство → поиск фразы «Финальное решение»",
           result_summary="Найдено: 3 декабря, 11:00 МСК; источник [f-kometa-large], версия 4.",
           progress_summary="Дата, ссылка и версия есть в коротком контексте; можно отвечать.",
-          next_step="Сформировать ответ со ссылкой на документ.", status="progress")
+          next_step="Сформировать ответ со ссылкой на документ.", status="progress", variant="after",
+          model_context=model_context, model_context_mode="targeted_excerpt")
     trace("cycle", {
         "variant": "after",
         "observation": "Из файлового пространства взят короткий фрагмент с финальной датой, ссылкой и версией",
@@ -413,7 +508,11 @@ def run_cycle_problem(scenario: str, run_id: str, trace: Trace) -> str:
         if scenario == "wiki_unavailable_bad":
             return _wiki_unavailable(trace, path, protected=False)
         if scenario == "catalog_pressure":
-            return _catalog_pressure(trace, path)
+            return _catalog_pressure(trace, path, protected=True)
+        if scenario == "catalog_pressure_bad":
+            return _catalog_pressure(trace, path, protected=False)
         if scenario == "large_response":
-            return _large_response(trace, path, run_id)
+            return _large_response(trace, path, run_id, protected=True)
+        if scenario == "large_response_bad":
+            return _large_response(trace, path, run_id, protected=False)
     raise ValueError(f"Неизвестная проблема агентского цикла: {scenario}")
