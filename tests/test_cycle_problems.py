@@ -1,8 +1,10 @@
 """Behavioral checks for the three agent-cycle failures shown in the talk."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from demo_service.architecture import DEFAULT_PROMPT
 from demo_service.architecture_eval import (
@@ -33,6 +35,9 @@ class CycleProblemTest(unittest.TestCase):
 
     def test_repeated_result_stops_cycle_and_reports_unverified_wiki(self) -> None:
         run = self.run_scenario("wiki_unavailable")
+        steps = events(run, "cycle_step")
+        self.assertEqual(len(steps), 4)
+        self.assertTrue(all(step["variant"] == "after" for step in steps))
         checks = events(run, "progress_guard")
         self.assertGreaterEqual(len(checks), 2)
         self.assertTrue(any(
@@ -43,6 +48,70 @@ class CycleProblemTest(unittest.TestCase):
         self.assertIn("вики", run["summary"].casefold())
         self.assertEqual(self.runtime.state()["events"], [])
         self.assertTrue(_no_progress_case(self.runtime, run)["passed"])
+
+    def test_without_guard_retries_same_error_until_global_step_limit(self) -> None:
+        bad = self.run_scenario("wiki_unavailable_bad")
+        fixed = self.run_scenario("wiki_unavailable")
+        bad_steps = events(bad, "cycle_step")
+        fixed_steps = events(fixed, "cycle_step")
+
+        self.assertEqual(len(bad_steps), 6)
+        self.assertEqual(len(fixed_steps), 4)
+        self.assertEqual([step["title"] for step in bad_steps[:3]],
+                         [step["title"] for step in fixed_steps[:3]])
+        self.assertEqual(len(events(bad, "tool_error")), 4)
+        self.assertEqual(len(events(fixed, "tool_error")), 2)
+        self.assertFalse(events(bad, "progress_guard"))
+        self.assertEqual(bad_steps[-1]["status"], "stalled")
+        self.assertEqual(fixed_steps[-1]["status"], "partial")
+        self.assertEqual(bad_steps[-1]["progress_check"]["enabled"], False)
+        self.assertTrue(fixed_steps[-1]["progress_check"]["same_result"])
+        self.assertEqual(fixed_steps[-1]["progress_check"]["decision"], "partial")
+
+    def test_each_variant_exposes_model_input_and_output_for_every_step(self) -> None:
+        class FakeModel:
+            model = "test-model"
+
+            def send(self, payload: dict) -> dict:
+                return {
+                    "id": "test-response",
+                    "output": [{"type": "message", "content": [{
+                        "type": "output_text",
+                        "text": json.dumps({
+                            "answer": "Проверил наблюдение.",
+                            "next_step": "Проверить следующий шаг.",
+                            "has_enough_evidence": False,
+                        }),
+                    }]}],
+                }
+
+        with patch("demo_service.runtime.OpenAIResponses", FakeModel):
+            bad = self.runtime.create_run(
+                DEFAULT_PROMPT, provider="cloud", stage="cycle",
+                scenario="wiki_unavailable_bad",
+            )
+            fixed = self.runtime.create_run(
+                DEFAULT_PROMPT, provider="cloud", stage="cycle",
+                scenario="wiki_unavailable",
+            )
+
+        self.assertEqual(bad["status"], "completed", bad.get("error"))
+        self.assertEqual(fixed["status"], "completed", fixed.get("error"))
+        for run, expected in ((bad, 6), (fixed, 4)):
+            steps = events(run, "cycle_step")
+            self.assertEqual(len(steps), expected)
+            self.assertEqual(len(events(run, "model_probe")), expected)
+            self.assertTrue(all(step["model_exchange"]["mode"] == "actual" for step in steps))
+            self.assertTrue(all(step["model_exchange"]["input"] for step in steps))
+            self.assertTrue(all(step["model_exchange"]["output"] for step in steps))
+
+        bad_input = events(bad, "model_probe")[-1]["request_payload"]["input"][0]["content"]
+        fixed_input = events(fixed, "model_probe")[-1]["request_payload"]["input"][0]["content"]
+        self.assertNotIn('"kind": "progress_guard"', bad_input)
+        self.assertIn('"kind": "progress_guard"', fixed_input)
+        self.assertIn('"decision": "partial"', fixed_input)
+        self.assertIn("m-kometa-new", fixed_input)
+        self.assertIn("f-kometa-plan", fixed_input)
 
     def test_catalog_filter_reduces_measured_context_cost(self) -> None:
         run = self.run_scenario("catalog_pressure")

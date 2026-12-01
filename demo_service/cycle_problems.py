@@ -62,6 +62,7 @@ class ProgressGuard:
             reason = "Появились новые факты" if made_progress else "Новых фактов нет; проверим один повтор"
         self.last_call, self.last_result = call_key, result_key
         return {
+            "enabled": True,
             "tool": tool,
             "new_facts": len(new_sources),
             "new_source_ids": new_sources,
@@ -85,8 +86,9 @@ def _world(directory: Path) -> tuple[DemoWorld, MCPGateway]:
 def _step(trace: Trace, *, iteration: int, title: str, input_summary: str,
           decision_summary: str, tool_summary: str, result_summary: str,
           progress_summary: str, next_step: str, status: str,
-          variant: str = "after") -> None:
-    trace("cycle_step", {
+          variant: str = "after",
+          progress_check: dict[str, Any] | None = None) -> None:
+    data: dict[str, Any] = {
         "iteration": iteration,
         "title": title,
         "input_summary": input_summary,
@@ -97,12 +99,16 @@ def _step(trace: Trace, *, iteration: int, title: str, input_summary: str,
         "next_step": next_step,
         "status": status,
         "variant": variant,
-    })
+    }
+    if progress_check is not None:
+        data["progress_check"] = progress_check
+    trace("cycle_step", data)
 
 
-def _wiki_unavailable(trace: Trace, directory: Path) -> str:
+def _wiki_unavailable(trace: Trace, directory: Path, *, protected: bool = True) -> str:
     _, gateway = _world(directory)
-    guard = ProgressGuard(no_progress_limit=2, step_limit=6)
+    guard = ProgressGuard(no_progress_limit=2, step_limit=6) if protected else None
+    variant = "after" if protected else "before"
 
     def unavailable_wiki() -> dict[str, str]:
         """Inject a transport failure at the tool boundary for this scenario."""
@@ -115,29 +121,20 @@ def _wiki_unavailable(trace: Trace, directory: Path) -> str:
             })
             return {"error": str(error)}
 
-    # Before adding the guard, a scripted agent keeps retrying the same failure
-    # until its coarse model-call budget is exhausted.
-    baseline_retries = 4
-    for _ in range(baseline_retries):
-        unavailable_wiki()
-    trace("cycle", {
-        "variant": "before",
-        "observation": f"Вики не отвечает; один и тот же поиск повторён {baseline_retries} раза",
-        "check": "Новых фактов нет. Остановились только по общему лимиту вызовов.",
-    })
-
     mails = gateway.sync_call("search_mail", {"query": "Комета"})
     trace("tool", {"name": "search_mail", "arguments": {"query": "Комета"}, "result": mails})
     mail_check = guard.observe(
         "search_mail", {"query": "Комета"}, mails,
         source_ids=[item["id"] for item in mails],
-    )
+    ) if guard else None
     _step(trace, iteration=1, title="Нашли письма", input_summary="Нужно узнать последнюю дату встречи.",
           decision_summary="Искать письма про «Комету».", tool_summary="Почта → поиск «Комета»",
           result_summary="Найдены два письма; свежее подтверждает 3 декабря в 11:00 [m-kometa-new].",
           progress_summary="Два новых источника. Работа продвинулась.",
-          next_step="Проверить план на Диске.", status="progress")
-    trace("progress_guard", mail_check)
+          next_step="Проверить план на Диске.", status="progress",
+          variant=variant, progress_check=mail_check or {"enabled": False, "decision": "not_checked"})
+    if mail_check:
+        trace("progress_guard", mail_check)
 
     files = gateway.sync_call("search_files", {"query": "Комета"})
     plan = gateway.sync_call("read_file", {"file_id": files[0]["id"]})
@@ -146,18 +143,42 @@ def _wiki_unavailable(trace: Trace, directory: Path) -> str:
     file_check = guard.observe(
         "search_files+read_file", {"query": "Комета", "file_id": plan["id"]},
         {"id": plan["id"], "updated_at": plan["updated_at"]}, source_ids=[plan["id"]],
-    )
+    ) if guard else None
     _step(trace, iteration=2, title="Прочитали план", input_summary="Дата из письма известна; нужна повестка.",
           decision_summary="Найти и прочитать план демо.", tool_summary="Диск → поиск и чтение файла",
           result_summary="План найден [f-kometa-plan]: поиск, ответ с источниками, встреча после подтверждения.",
           progress_summary="Добавился новый документ. Работа продвинулась.",
-          next_step="Сверить раннее решение в Вики.", status="progress")
-    trace("progress_guard", file_check)
+          next_step="Сверить раннее решение в Вики.", status="progress",
+          variant=variant, progress_check=file_check or {"enabled": False, "decision": "not_checked"})
+    if file_check:
+        trace("progress_guard", file_check)
 
-    for iteration in (3, 4):
+    for iteration in range(3, 7):
         wiki_error = unavailable_wiki()
-        check = guard.observe("search_wiki", {"query": "Комета"}, wiki_error)
-        stop = check["decision"] == "partial"
+        if guard:
+            check = guard.observe("search_wiki", {"query": "Комета"}, wiki_error)
+            stop = check["decision"] == "partial"
+            progress_check = check
+            progress_summary = (
+                f"Новых фактов: 0; одинаковый вызов и ответ: да; "
+                f"без прогресса: {check['no_progress_streak']}."
+                if iteration >= 4 else "Новых фактов: 0. Один повтор допустим."
+            )
+            next_step = (
+                "Остановить цикл и выдать частичную сводку с пробелом по Вики."
+                if stop else "Разрешить один повтор, затем проверить прогресс."
+            )
+            status = "partial" if stop else "warning"
+        else:
+            check = None
+            stop = iteration == 6
+            progress_check = {"enabled": False, "decision": "not_checked"}
+            progress_summary = "Новых фактов: 0. Сравнение с прошлым шагом не выполняется."
+            next_step = (
+                "Остановиться только по общему лимиту шагов."
+                if stop else "Повторить тот же поиск Вики."
+            )
+            status = "stalled" if stop else "warning"
         _step(
             trace, iteration=iteration,
             title="Вики снова не отвечает" if iteration == 4 else "Вики не отвечает",
@@ -165,25 +186,33 @@ def _wiki_unavailable(trace: Trace, directory: Path) -> str:
             decision_summary="Повторить поиск решения в Вики." if iteration == 4 else "Искать решение в Вики.",
             tool_summary="Вики → поиск «Комета»",
             result_summary="Таймаут. Ответа и новых источников нет.",
-            progress_summary=(
-                f"Новых фактов: 0; одинаковый вызов и ответ: да; без прогресса: {check['no_progress_streak']}."
-                if iteration == 4 else "Новых фактов: 0. Один повтор допустим."
-            ),
-            next_step=(
-                "Остановить цикл и выдать частичную сводку с пробелом по Вики."
-                if stop else "Разрешить один повтор, затем проверить прогресс."
-            ),
-            status="partial" if stop else "warning",
+            progress_summary=progress_summary,
+            next_step=next_step,
+            status=status,
+            variant=variant, progress_check=progress_check,
         )
-        trace("progress_guard", check)
+        if check:
+            trace("progress_guard", check)
         if stop:
             break
 
     trace("cycle", {
-        "variant": "after",
-        "observation": "После второго одинакового таймаута цикл остановлен до следующего вызова модели",
-        "check": "Выдан частичный ответ: письмо и файл проверены, Вики недоступна.",
+        "variant": variant,
+        "observation": (
+            "После второго одинакового таймаута повтор поиска остановлен до выбора следующего инструмента"
+            if protected else "Поиск Вики повторён четыре раза; цикл остановился только по общему лимиту"
+        ),
+        "check": (
+            "Выдан частичный ответ: письмо и файл проверены, Вики недоступна."
+            if protected else "Проверки прогресса не было; четыре таймаута не дали новых фактов."
+        ),
     })
+    if not protected:
+        return (
+            "Цикл застрял: после письма [m-kometa-new] и плана [f-kometa-plan] "
+            "поиск Вики четыре раза вернул одинаковый таймаут. Новых фактов нет; "
+            "общий лимит шагов исчерпан. Решение в Вики не проверено."
+        )
     return (
         "Частичная сводка: свежее письмо подтверждает демо 3 декабря в 11:00 "
         "[m-kometa-new], план найден на Диске [f-kometa-plan]. Вики недоступна: "
@@ -380,7 +409,9 @@ def run_cycle_problem(scenario: str, run_id: str, trace: Trace) -> str:
     with tempfile.TemporaryDirectory(prefix=f"agent-360-cycle-{scenario}-") as directory:
         path = Path(directory)
         if scenario == "wiki_unavailable":
-            return _wiki_unavailable(trace, path)
+            return _wiki_unavailable(trace, path, protected=True)
+        if scenario == "wiki_unavailable_bad":
+            return _wiki_unavailable(trace, path, protected=False)
         if scenario == "catalog_pressure":
             return _catalog_pressure(trace, path)
         if scenario == "large_response":

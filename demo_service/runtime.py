@@ -710,6 +710,9 @@ class AgentRuntime:
         allowed_scenarios = {
             item["id"] for item in stage_meta.get("scenarios", [stage_meta["scenario"]])
         }
+        if stage == "cycle":
+            # The comparison's failing run is launched from the same public tile.
+            allowed_scenarios.add("wiki_unavailable_bad")
         if scenario not in allowed_scenarios:
             raise ValueError("Сценарий не соответствует этапу архитектуры")
         if stage == "state" and scenario == "timeout_after_commit":
@@ -796,6 +799,9 @@ class AgentRuntime:
         }
         model = OpenAIResponses()
         step_ordinal = 0
+        progress_comparison = stage == "cycle" and scenario in {
+            "wiki_unavailable", "wiki_unavailable_bad",
+        }
         file_content: str | None = None
         file_path = Path(__file__).parent / "data" / "file-space" / f"{run_id}.txt"
         if scenario in {"large_response", "file_space"}:
@@ -853,12 +859,26 @@ class AgentRuntime:
                 }
 
             # These are actual tool/search observations captured before the
-            # logical step. The prepared check and expected answer are excluded.
+            # logical step. The expected answer is excluded; the fixed run
+            # includes the guard decision that was already computed.
             prior_result: Any = observations
+            if progress_comparison and scenario == "wiki_unavailable":
+                # The guard runs after the tool response. Its decision is part
+                # of the protected agent's next model input, not a model claim.
+                prior_result = observations + [{
+                    "kind": "progress_guard",
+                    "data": step["progress_check"],
+                }]
             payload = build_probe_payload(
                 prompt, stage, scenario, item, prior_result,
                 override_context=override_context,
             )
+            if progress_comparison:
+                payload["instructions"] += (
+                    " Если наблюдение содержит решение проверки прогресса "
+                    "decision=partial, не повторяй вызов: дай частичный ответ "
+                    "по подтверждённым источникам и прямо назови непроверенное."
+                )
             payload["model"] = getattr(model, "model", os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"))
             response = model.send(payload)
             answer = parse_probe_response(response)
@@ -870,6 +890,18 @@ class AgentRuntime:
                     f"SHA-256: {file_snapshot['sha256']}. "
                     f"Полный ответ: {file_snapshot['download_url']}"
                 )
+            probe_note = (
+                "Сбойные данные и вызов инструмента подготовлены харнессом; "
+                "ответ модели получен через OpenAI API. Выбор инструмента в этом "
+                "опыте нельзя приписывать модели."
+            )
+            if scenario == "wiki_unavailable":
+                probe_note += (
+                    " Проверка прогресса выполнена харнессом после ответа инструмента "
+                    "и управляет остановкой."
+                )
+            elif scenario == "wiki_unavailable_bad":
+                probe_note += " В этом прогоне проверки прогресса нет."
             exchange = {
                 "mode": "actual",
                 "input": (
@@ -885,11 +917,7 @@ class AgentRuntime:
                 "download_url": file_snapshot["download_url"] if file_snapshot else None,
                 "response_id": response.get("id"),
                 "usage": response.get("usage"),
-                "note": (
-                    "Сбойные данные и вызов инструмента подготовлены харнессом; "
-                    "ответ модели получен через OpenAI API. Выбор инструмента в этом "
-                    "опыте нельзя приписывать модели."
-                ),
+                "note": probe_note,
             }
             self._trace(run_id, "model_probe", {
                 "step_ordinal": step_ordinal,
@@ -905,7 +933,8 @@ class AgentRuntime:
                 "exchange": exchange,
             })
             step_ordinal += 1
-            observations = []
+            if not progress_comparison:
+                observations = []
 
     def resume_run(self, run_id: str, background: bool = False) -> dict[str, Any]:
         run = self.get_run(run_id)

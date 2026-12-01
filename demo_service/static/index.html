@@ -82,6 +82,47 @@
     .stage-execution { display: inline-flex; grid-column: 1 / -1; align-self: start; width: fit-content; padding: 5px 9px; border: 1px solid #5a6f8d; border-radius: 999px; color: #b5d7ef; font-size: 11px; font-weight: 750; }
     .demo-toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
     .demo-toolbar .button.primary { min-width: 220px; }
+    .layout[hidden], .demo-toolbar[hidden], .message[hidden] { display: none; }
+    .no-progress-lab { margin-top: 20px; border: 1px solid #536984; border-radius: 14px; background: #0e192c; overflow: hidden; }
+    .no-progress-lab[hidden] { display: none; }
+    .np-head { display: flex; justify-content: space-between; gap: 18px; align-items: flex-start; padding: 20px; border-bottom: 1px solid #344661; }
+    .np-head h3 { margin: 0 0 6px; font-size: 23px; }
+    .np-head p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    .np-launch { display: flex; flex-wrap: wrap; gap: 9px; }
+    .np-launch .button { white-space: normal; text-align: center; }
+    .np-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding: 16px 20px 0; }
+    .np-tab { text-align: left; padding: 12px 15px; border-radius: 10px; border: 1px solid #50627c; color: var(--muted); background: #142037; font-size: 15px; font-weight: 800; }
+    .np-tab[aria-selected="true"] { color: var(--text); border-color: var(--orange); background: #382723; }
+    .np-tab:disabled { opacity: .48; }
+    .np-tab small { display: block; margin-top: 4px; font-size: 12px; font-weight: 600; }
+    .np-body { padding: 16px 20px 22px; }
+    .np-status { margin-bottom: 15px; color: #b7cde6; font-size: 14px; }
+    .np-status.bad { color: #ffb6a1; }
+    .np-status.good { color: #a8f4cd; }
+    .np-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .np-step { padding: 8px 11px; border: 1px solid #526985; border-radius: 8px; background: #17243b; color: #d7e5f4; font-size: 13px; font-weight: 750; }
+    .np-step.active { border-color: var(--orange); background: #3a2825; color: #fff1e9; }
+    .np-step.warn { border-color: #9a5d49; }
+    .np-step.good { border-color: #4a806f; }
+    .np-step-count { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .np-evidence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .np-evidence { min-width: 0; padding: 14px; border: 1px solid #45617e; border-radius: 10px; background: #12243a; }
+    .np-evidence h4, .np-observation h4, .np-code h4 { margin: 0 0 9px; font-size: 15px; }
+    .np-evidence pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #e2edf9; font: 14px/1.5 Arial, sans-serif; }
+    .np-evidence mark { padding: 1px 3px; border-radius: 4px; background: #9d4539; color: white; font-weight: 800; }
+    .np-evidence.good mark { background: #276952; color: #eafff3; }
+    .np-observation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+    .np-observation > div { padding: 13px 14px; border: 1px solid #3c526e; border-radius: 10px; background: #101f33; }
+    .np-observation p { margin: 0; color: #d2e0ef; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .np-proof { margin: 12px 0 0; color: #9fbbd8; font-size: 12px; }
+    .np-final { margin-top: 14px; padding: 13px 15px; border: 1px solid #5b6d84; border-radius: 10px; font-size: 15px; line-height: 1.5; }
+    .np-code { margin-top: 18px; padding: 17px 19px; border: 1px solid #5b6d84; border-radius: 11px; background: #0b1424; }
+    .np-code[hidden] { display: none; }
+    .np-code p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+    .np-code a { color: #9ed5ff; }
+    .np-code pre { margin: 0; overflow-x: auto; color: #b9eccb; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .np-code .added { display: block; padding: 0 8px; background: #163d32; }
+    .np-code .context { display: block; padding: 5px 8px; color: #94a6bf; }
     .stage-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 16px; }
     .stage-comparison[hidden] { display: none; }
     .stage-outcome { padding: 13px 15px; border: 1px solid #526079; border-radius: 10px; background: #111b2e; }
@@ -264,6 +305,7 @@
       .stack { grid-template-columns: 1fr; }
       .stack .eval-panel { grid-column: auto; }
       .trace { max-height: 390px; }
+      .np-head { flex-direction: column; }
     }
     @media (max-width: 720px) {
       .stage-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -271,6 +313,9 @@
       .slide-focus { align-items: stretch; flex-direction: column; }
       .slide-focus-actions { width: 100%; }
       .stage-summary { grid-template-columns: 1fr; }
+      .np-evidence-grid, .np-observation { grid-template-columns: 1fr; }
+      .np-tabs { grid-template-columns: 1fr; }
+      .np-step-count { width: 100%; margin-left: 0; }
       .stage-comparison { grid-template-columns: 1fr; }
       .basket-head, .basket-grid, .basket-fields, .basket-checks { display: grid; grid-template-columns: 1fr; }
       .basket-list { max-height: 300px; }
@@ -330,10 +375,39 @@
           <div class="basket-grid"><div id="basket-list" class="basket-list" role="tablist" aria-label="Сценарии корзины"></div><article id="basket-detail" class="basket-detail" aria-live="polite"></article></div>
         </section>
         <div id="stage-comparison" class="stage-comparison" hidden aria-label="Результат до и после изменения архитектуры"></div>
+        <section id="no-progress-lab" class="no-progress-lab" aria-label="Два прогона без прогресса" hidden>
+          <div class="np-head">
+            <div><h3>Один запрос — два агентских цикла</h3><p>Сначала повторяем сбой без проверки прогресса. Затем добавляем проверку после ответа инструмента и запускаем тот же запрос.</p></div>
+            <div class="np-launch"><button id="np-run-bad" class="button primary" type="button">1. Запустить без проверки</button><button id="np-run-good" class="button" type="button" disabled>2. Запустить с проверкой</button></div>
+          </div>
+          <div class="np-tabs" role="tablist" aria-label="Сравнение двух прогонов">
+            <button id="np-tab-bad" class="np-tab" type="button" role="tab" aria-selected="true">Ошибочный прогон<small id="np-tab-bad-status">Ещё не запущен</small></button>
+            <button id="np-tab-good" class="np-tab" type="button" role="tab" aria-selected="false" disabled>Исправленный прогон<small id="np-tab-good-status">Доступен после ошибочного</small></button>
+          </div>
+          <div class="np-body">
+            <div id="np-status" class="np-status">Начните с ошибочного прогона.</div>
+            <div id="np-steps" class="np-steps"></div>
+            <div class="np-evidence-grid">
+              <article class="np-evidence"><h4>Что отправили модели на этом шаге</h4><pre id="np-model-input">Запустите прогон.</pre></article>
+              <article id="np-output-card" class="np-evidence"><h4>Что вернула модель</h4><pre id="np-model-output">После запуска здесь будет дословный ответ API.</pre></article>
+            </div>
+            <div class="np-observation">
+              <div><h4>Вызов и ответ инструмента</h4><p id="np-tool-result">Пока нет шага.</p></div>
+              <div><h4>Решение агентского цикла</h4><p id="np-guard-result">Пока нет шага.</p></div>
+            </div>
+            <p id="np-proof" class="np-proof">Вызовы инструментов в этом контролируемом опыте задаёт стенд; на каждом шаге модель отвечает через OpenAI API.</p>
+            <div id="np-final" class="np-final" hidden></div>
+            <div id="np-code" class="np-code" hidden>
+              <h4>Что добавили в код цикла</h4>
+              <p>Зелёные строки работают только в исправленном прогоне: сравнивают вызов, ответ и новые источники, затем прерывают повтор. Вычисленные значения показаны на каждом шаге. <a id="np-source" href="https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/demo_service/cycle_problems.py#L41-L73" target="_blank" rel="noopener noreferrer">Открыть код проверки на GitHub</a></p>
+              <pre id="np-code-lines"></pre>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
 
-    <main class="layout">
+    <main id="standard-layout" class="layout">
       <div class="stack">
         <section class="panel" aria-labelledby="run-title">
           <div class="panel-head"><div><h2 id="run-title">1 · Результат запуска</h2><p>Ответ, факты и предложенные действия выбранного сценария.</p></div><div class="status-wrap"><span id="status" class="status">Новый запуск</span><span id="run-id" class="run-id"></span></div></div>
@@ -390,6 +464,18 @@
         modelMode: $("model-mode"), modelInput: $("model-input"), modelOutput: $("model-output"), modelNote: $("model-note"),
         modelToolField: $("model-tool-field"), modelToolResult: $("model-tool-result"), modelToolDownload: $("model-tool-download")
       };
+      const np = {
+        lab: $("no-progress-lab"), layout: $("standard-layout"), toolbar: document.querySelector(".demo-toolbar"),
+        runBad: $("np-run-bad"), runGood: $("np-run-good"), tabBad: $("np-tab-bad"), tabGood: $("np-tab-good"),
+        tabBadStatus: $("np-tab-bad-status"), tabGoodStatus: $("np-tab-good-status"), status: $("np-status"),
+        steps: $("np-steps"), modelInput: $("np-model-input"), modelOutput: $("np-model-output"),
+        outputCard: $("np-output-card"), toolResult: $("np-tool-result"), guardResult: $("np-guard-result"),
+        proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeLines: $("np-code-lines")
+      };
+      const noProgressRuns = { bad: null, good: null };
+      const noProgressStep = { bad: 0, good: 0 };
+      let noProgressView = "bad";
+      let noProgressPolling = { bad: null, good: null };
       let currentRun = null;
       let busy = false;
       let pollTimer = null;
@@ -450,6 +536,9 @@
       }
       function isDiagnosticScenario(stage = selectedStage) {
         return stage?.id !== "eval" && Boolean(selectedScenario(stage)?.demo);
+      }
+      function isNoProgressScenario() {
+        return selectedStage?.id === "cycle" && selectedScenario(selectedStage)?.id === "wiki_unavailable";
       }
       function syncPromptMode() {
         const fixed = isDiagnosticScenario() && selectedStage?.id !== "state";
@@ -527,8 +616,8 @@
       function renderSlideFocus() {
         const scenario = selectedScenario(selectedStage);
         const diagnostic = isDiagnosticScenario();
-        ui.slideFocus.hidden = !diagnostic;
-        if (!diagnostic) return;
+        ui.slideFocus.hidden = !diagnostic || isNoProgressScenario();
+        if (ui.slideFocus.hidden) return;
         const slide = scenario.slides?.[0] || "";
         const options = scenarioOptions(selectedStage);
         const number = options.findIndex(item => item.id === scenario.id) + 1;
@@ -679,6 +768,11 @@
         }
         ui.compare.hidden = !(stage.id === "state" && scenario?.demo_action === "compare") && stage.id !== "eval";
         ui.run.hidden = isDiagnosticScenario() || scenario?.demo_action === "compare" || stage.id === "eval";
+        const noProgress = isNoProgressScenario();
+        np.lab.hidden = !noProgress;
+        np.layout.hidden = noProgress;
+        np.toolbar.hidden = noProgress;
+        ui.message.hidden = noProgress;
         ui.run.textContent = scenario?.id === "approval_gate" ? "Подготовить действие" : scenario?.id === "catalog_pressure" ? "Проверить бюджет шага" : stage.id === "cycle" && isDiagnosticScenario() ? "Воспроизвести ошибку" : isDiagnosticScenario() ? "Воспроизвести сценарий" : stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
         if (replacePrompt && scenario?.prompt) ui.prompt.value = scenario.prompt;
         renderStageNav();
@@ -686,6 +780,7 @@
         renderSlideFocus();
         renderBasket();
         renderStageComparison(currentRun?.stage === stage.id && currentRun?.scenario === scenarioId(stage) ? currentRun.comparison : null);
+        if (noProgress) renderNoProgress();
         syncPromptMode();
         updateButtons();
       }
@@ -754,6 +849,174 @@
         const data = contentType.includes("json") ? await response.json() : { detail: await response.text() };
         if (!response.ok) throw new Error(text(data.detail || data.error || data.message || `HTTP ${response.status}`));
         return data;
+      }
+      function noProgressSteps(run) {
+        return Array.isArray(run?.trace) ? run.trace.filter(item => item.kind === "cycle_step") : [];
+      }
+      function highlightNoProgressOutput(target, value, variant) {
+        const source = String(value || "");
+        target.replaceChildren();
+        const pattern = variant === "bad"
+          ? /(повтор(?:ить|ный|ного|яем|ю)?|снова|ещё раз|Вики недоступна|таймаут)/gi
+          : /(частичн\S*|Вики недоступна|не провер\S*|останов\S*|без прогресса)/gi;
+        let last = 0;
+        for (const match of source.matchAll(pattern)) {
+          if (match.index > last) target.append(document.createTextNode(source.slice(last, match.index)));
+          target.append(element("mark", "", match[0]));
+          last = match.index + match[0].length;
+        }
+        if (last < source.length) target.append(document.createTextNode(source.slice(last)));
+        if (!source) target.textContent = "Ответ модели ещё не получен.";
+      }
+      function noProgressStatus(run, variant) {
+        if (!run) return variant === "bad" ? "Ещё не запущен" : "Доступен после ошибочного";
+        if (run.status === "running") return "Выполняется";
+        if (run.status === "failed") return "Ошибка API";
+        return variant === "bad" ? "Ошибка воспроизведена" : "Повтор остановлен";
+      }
+      function stepCountLabel(count) {
+        return `${count} ${count % 10 === 1 && count % 100 !== 11 ? "шаг" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "шага" : "шагов"}`;
+      }
+      function renderNoProgressCode() {
+        np.code.hidden = !noProgressRuns.bad || noProgressRuns.bad.status === "running";
+        np.codeLines.replaceChildren();
+        const lines = [
+          ["context", "@@ ProgressGuard.observe() · сравнение с прошлым шагом"],
+          ["added", "+ call_key = json.dumps([tool, arguments], ensure_ascii=False, sort_keys=True)"],
+          ["added", "+ result_key = json.dumps(result, ensure_ascii=False, sort_keys=True, default=str)"],
+          ["added", "+ new_sources = sorted(set(source_ids or []) - self.known_sources)"],
+          ["added", "+ same_call = call_key == self.last_call"],
+          ["added", "+ same_result = result_key == self.last_result"],
+          ["added", "+ made_progress = bool(new_sources or state_changed)"],
+          ["added", "+ self.no_progress_streak = 0 if made_progress else self.no_progress_streak + 1"],
+          ["added", "+ elif self.no_progress_streak >= self.no_progress_limit and same_call and same_result:"],
+          ["added", "+     decision = \"partial\""],
+          ["context", "@@ _wiki_unavailable() · сразу после ответа Вики"],
+          ["added", "+ check = guard.observe(\"search_wiki\", {\"query\": \"Комета\"}, wiki_error)"],
+          ["added", "+ stop = check[\"decision\"] == \"partial\""],
+          ["added", "+ if stop:"],
+          ["added", "+     break"]
+        ];
+        lines.forEach(([kind, line]) => np.codeLines.append(element("span", kind, line)));
+      }
+      function renderNoProgress() {
+        if (!isNoProgressScenario()) return;
+        const bad = noProgressRuns.bad;
+        const good = noProgressRuns.good;
+        const busyPair = [bad, good].some(run => run?.status === "running");
+        np.runBad.disabled = busyPair;
+        np.runGood.disabled = busyPair || bad?.status !== "completed";
+        np.tabGood.disabled = !good;
+        np.tabBadStatus.textContent = noProgressStatus(bad, "bad");
+        np.tabGoodStatus.textContent = noProgressStatus(good, "good");
+        np.tabBad.setAttribute("aria-selected", noProgressView === "bad" ? "true" : "false");
+        np.tabGood.setAttribute("aria-selected", noProgressView === "good" ? "true" : "false");
+        const variant = noProgressView;
+        const run = noProgressRuns[variant];
+        const steps = noProgressSteps(run);
+        const index = Math.min(noProgressStep[variant], Math.max(steps.length - 1, 0));
+        noProgressStep[variant] = index;
+        const item = steps[index];
+        const data = item?.data || {};
+        const exchange = data.model_exchange || {};
+        np.status.className = `np-status ${variant === "bad" ? "bad" : "good"}`;
+        np.status.textContent = run
+          ? `${variant === "bad" ? "Без проверки" : "С проверкой"} · ${noProgressStatus(run, variant)} · ${stepCountLabel(steps.length)}`
+          : variant === "bad" ? "Начните с ошибочного прогона." : "Теперь запустите тот же запрос с проверкой прогресса.";
+        np.steps.replaceChildren();
+        steps.forEach((step, position) => {
+          const button = element("button", `np-step${position === index ? " active" : ""}${["partial", "progress"].includes(step.data?.status) ? step.data.status === "partial" ? " good" : "" : step.data?.status === "stalled" ? " warn" : ""}`, `${position + 1}. ${step.data?.title || "Шаг"}`);
+          button.type = "button";
+          button.setAttribute("aria-current", position === index ? "step" : "false");
+          button.addEventListener("click", () => { noProgressStep[variant] = position; renderNoProgress(); });
+          np.steps.append(button);
+        });
+        if (steps.length) np.steps.append(element("span", "np-step-count", `Шаг ${index + 1} из ${steps.length}`));
+        np.modelInput.textContent = exchange.input || (item ? "Модель ещё не получила этот шаг." : "Запустите прогон.");
+        np.outputCard.classList.toggle("good", variant === "good");
+        highlightNoProgressOutput(np.modelOutput, exchange.output, variant);
+        const tracePosition = run?.trace?.indexOf(item) ?? -1;
+        const previousStep = run?.trace?.slice(0, tracePosition).findLastIndex(event => event.kind === "cycle_step") ?? -1;
+        const thisStepTools = tracePosition >= 0
+          ? run.trace.slice(previousStep + 1, tracePosition).filter(event => ["tool", "tool_error"].includes(event.kind))
+          : [];
+        const currentToolResponse = thisStepTools.map(event => {
+          const eventData = event.data || {};
+          return `${eventData.name || "Инструмент"}: ${JSON.stringify(eventData.result ?? { error: eventData.error }, null, 2)}`;
+        }).join("\n\n");
+        np.toolResult.textContent = item
+          ? `${data.tool_summary || "Вызов инструмента"}\n${currentToolResponse || data.result_summary || "Ответ ещё не записан."}`
+          : "Пока нет шага.";
+        const check = data.progress_check;
+        np.guardResult.textContent = !item ? "Пока нет шага." : check && check.enabled !== false
+          ? `Новые источники: ${check.new_source_ids?.length ? check.new_source_ids.join(", ") : "нет"}\nТот же вызов: ${check.same_call ? "да" : "нет"}\nДифф ответа с прошлым шагом: ${check.same_result ? "нет" : "есть"}\nШагов без прогресса подряд: ${check.no_progress_streak ?? 0}\nРешение: ${check.decision === "partial" ? "остановить повторы, выдать частичный ответ" : "продолжить"}`
+          : `Проверки сравнения нет. ${data.progress_summary || "Цикл не сравнивает этот результат с предыдущим."}\nСледующий шаг: ${data.next_step || "не записан"}`;
+        np.proof.textContent = exchange.response_id
+          ? `Реальный ответ OpenAI API: ${exchange.response_id}. Подсвечены только слова, которые есть в ответе модели. Вызов инструмента в этом опыте задан стендом; решение остановить цикл принимает харнесс.`
+          : item ? "Шаг инструмента записан. Ожидаем ответ OpenAI API; выбор инструмента в этом опыте задаёт стенд." : "Вызовы инструментов в этом контролируемом опыте задаёт стенд; на каждом шаге модель отвечает через OpenAI API.";
+        np.final.hidden = !run || run.status === "running";
+        np.final.textContent = run?.status === "failed" ? `Не удалось получить ответ модели: ${run.error || "ошибка API"}` : run?.summary || "";
+        renderNoProgressCode();
+      }
+      async function refreshNoProgress(variant, id) {
+        try {
+          const run = await request(`/api/runs/${encodeURIComponent(id)}`);
+          noProgressRuns[variant] = run;
+          renderNoProgress();
+          if (run.status === "running") {
+            noProgressPolling[variant] = setTimeout(() => refreshNoProgress(variant, id), 1200);
+          }
+        } catch (error) {
+          noProgressRuns[variant] = { id, status: "failed", error: String(error.message || error), trace: [] };
+          renderNoProgress();
+        }
+      }
+      async function restoreNoProgress() {
+        let saved;
+        try { saved = JSON.parse(localStorage.getItem("agent360:noProgressRuns") || "{}"); } catch (_) { saved = {}; }
+        for (const variant of ["bad", "good"]) {
+          const id = saved?.[variant];
+          if (!id) continue;
+          try {
+            const run = await request(`/api/runs/${encodeURIComponent(id)}`);
+            if (run.stage !== "cycle" || run.scenario !== (variant === "bad" ? "wiki_unavailable_bad" : "wiki_unavailable")) continue;
+            noProgressRuns[variant] = run;
+            if (run.status === "running") noProgressPolling[variant] = setTimeout(() => refreshNoProgress(variant, id), 1200);
+          } catch (_) { /* A reset may remove an old run. */ }
+        }
+        noProgressView = noProgressRuns.good ? "good" : "bad";
+        renderNoProgress();
+      }
+      async function startNoProgress(variant) {
+        if (variant === "good" && noProgressRuns.bad?.status !== "completed") return;
+        if ([noProgressRuns.bad, noProgressRuns.good].some(run => run?.status === "running")) return;
+        if (noProgressPolling[variant]) clearTimeout(noProgressPolling[variant]);
+        if (variant === "bad") {
+          noProgressRuns.good = null;
+          noProgressStep.good = 0;
+          try { localStorage.removeItem("agent360:noProgressRuns"); } catch (_) {}
+        }
+        noProgressView = variant;
+        noProgressStep[variant] = 0;
+        noProgressRuns[variant] = { status: "running", trace: [] };
+        renderNoProgress();
+        try {
+          const result = await request("/api/runs", "POST", {
+            prompt: ui.prompt.value.trim(), provider: "cloud", stage: "cycle",
+            scenario: variant === "bad" ? "wiki_unavailable_bad" : "wiki_unavailable"
+          });
+          noProgressRuns[variant] = result;
+          try {
+            localStorage.setItem("agent360:noProgressRuns", JSON.stringify({
+              bad: runId(noProgressRuns.bad) || null, good: runId(noProgressRuns.good) || null
+            }));
+          } catch (_) {}
+          renderNoProgress();
+          await refreshNoProgress(variant, runId(result));
+        } catch (error) {
+          noProgressRuns[variant] = { status: "failed", error: String(error.message || error), trace: [] };
+          renderNoProgress();
+        }
       }
       async function action(fn) {
         if (busy) return;
@@ -1332,6 +1595,10 @@
         message("Сценарные проверки завершены. Изолированный прогон не меняет этот стенд.", "success");
       }));
       ui.basketRun.addEventListener("click", () => ui.eval.click());
+      np.runBad.addEventListener("click", () => startNoProgress("bad"));
+      np.runGood.addEventListener("click", () => startNoProgress("good"));
+      np.tabBad.addEventListener("click", () => { noProgressView = "bad"; renderNoProgress(); });
+      np.tabGood.addEventListener("click", () => { if (!np.tabGood.disabled) { noProgressView = "good"; renderNoProgress(); } });
       ui.compare.addEventListener("click", () => action(async () => {
         message("Готовлю один план для сравнения двух режимов…");
         const result = await request("/api/eval/compare", "POST", { provider: "cloud" });
@@ -1373,6 +1640,7 @@
           try { basketSpec = await request("/api/eval/basket"); } catch (_) { basketSpec = null; }
           selectStage(architecture?.default_stage || "cycle", true);
           await refreshState();
+          await restoreNoProgress();
           try {
             const lastId = localStorage.getItem("agent360:lastRunId");
             if (lastId) await refreshRun(lastId);
