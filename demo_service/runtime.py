@@ -158,12 +158,11 @@ class OpenAIResponses:
             raise ModelError("Для облачного режима настройте OPENAI_API_KEY или .env.local")
 
     def create(self, input_items: list[dict[str, Any]]) -> dict[str, Any]:
-        deadline = getattr(self, "deadline", time.monotonic() + MAX_MODEL_SECONDS)
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise ModelError("Превышено время агентского цикла")
-        payload = {
-            "model": self.model,
+        return self.send(self.agent_payload(input_items))
+
+    def agent_payload(self, input_items: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "model": getattr(self, "model", os.environ.get("OPENAI_MODEL", "gpt-5.4-mini")),
             "instructions": INSTRUCTIONS,
             "input": input_items,
             "tools": READ_TOOLS,
@@ -176,6 +175,12 @@ class OpenAIResponses:
             }},
             "store": False,
         }
+
+    def send(self, payload: dict[str, Any]) -> dict[str, Any]:
+        deadline = getattr(self, "deadline", time.monotonic() + MAX_MODEL_SECONDS)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ModelError("Превышено время агентского цикла")
         request = urllib.request.Request(
             f"{self.base_url}/responses",
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
@@ -215,6 +220,31 @@ def _response_text(response: dict[str, Any]) -> str:
                 if content.get("type") == "output_text":
                     chunks.append(content.get("text", ""))
     return "\n".join(chunks).strip()
+
+
+def _cloud_model_exchange(data: dict[str, Any]) -> dict[str, Any]:
+    """Readable view of the exact request and visible API output for one turn."""
+    payload = data.get("request_payload") or {}
+    output = data.get("response_output") or []
+    calls = []
+    for item in output:
+        if item.get("type") == "function_call":
+            calls.append(f"{item.get('name', 'tool')}({item.get('arguments', '{}')})")
+    response_text = _response_text({"output": output})
+    return {
+        "mode": "actual",
+        "input": (
+            f"Инструкции:\n{payload.get('instructions', '')}\n\n"
+            "Сообщения и результаты инструментов:\n"
+            f"{json.dumps(payload.get('input', []), ensure_ascii=False, indent=2)}\n\n"
+            "Доступные инструменты:\n"
+            f"{json.dumps(payload.get('tools', []), ensure_ascii=False, indent=2)}"
+        ),
+        "output": "\n".join(calls) if calls else response_text or "Модель не вернула видимого ответа.",
+        "response_id": data.get("response_id"),
+        "usage": data.get("usage"),
+        "note": "Реальный запрос и видимый ответ OpenAI API. Скрытые рассуждения модель не раскрывает.",
+    }
 
 
 def _parse_final(text: str) -> tuple[str, dict[str, Any] | None]:
@@ -537,6 +567,7 @@ class AgentRuntime:
                 f"Запрос пользователя; источников в рабочем состоянии: {len(guard.known_sources)}; "
                 f"результатов инструментов: {sum(item.get('type') == 'function_call_output' for item in input_items)}."
             )
+            request_payload = model.agent_payload(input_items)
             response = model.create(input_items)
             if response.get("status") == "incomplete":
                 raise ModelError(f"Модель не завершила ответ: {response.get('incomplete_details')}")
@@ -563,7 +594,10 @@ class AgentRuntime:
             )
             self._trace(run_id, "model", {
                 "step": step + 1, "response_id": response.get("id"),
+                "model": getattr(model, "model", request_payload["model"]),
                 "usage": response.get("usage"),
+                "request_payload": request_payload,
+                "response_output": output,
                 "selected_tools": [item.get("name") for item in calls],
                 "input_summary": input_summary,
                 "decision_summary": decision_summary,
@@ -680,7 +714,11 @@ class AgentRuntime:
             raise ValueError("Сценарий не соответствует этапу архитектуры")
         if stage == "state" and scenario == "timeout_after_commit":
             raise ValueError("Сравнение таймаута запускается через /api/eval/compare")
-        execution = "model" if stage == "cycle" and scenario == "kometa" and provider == "cloud" else "experiment"
+        execution = (
+            "model" if stage == "cycle" and scenario == "kometa" and provider == "cloud"
+            else "model_experiment" if provider == "cloud"
+            else "experiment"
+        )
         run_id = uuid.uuid4().hex[:12]
         with self._connect() as connection:
             connection.execute(
@@ -688,7 +726,7 @@ class AgentRuntime:
                 (run_id, prompt, provider, "running", datetime.now().astimezone().isoformat(), stage, scenario, execution),
             )
         self._trace(run_id, "start", {"provider": provider, "stage": stage, "scenario": scenario, "prompt": prompt})
-        if background and execution == "model":
+        if background and provider == "cloud":
             threading.Thread(target=self._finish_run, args=(run_id, prompt, provider), daemon=True).start()
             return self.get_run(run_id)
         self._finish_run(run_id, prompt, provider)
@@ -716,7 +754,7 @@ class AgentRuntime:
             elif stage == "eval":
                 from .architecture_eval import run_architecture_basket
 
-                report = run_architecture_basket()
+                report = run_architecture_basket(provider=provider)
                 self._trace(run_id, "eval", report)
                 summary = (
                     f"Корзина «Кометы»: {report['passed']}/{report['total']} сценариев пройдено; "
@@ -727,6 +765,8 @@ class AgentRuntime:
                 summary, proposal = self._cloud_plan(run_id, prompt)
             else:
                 summary, proposal = self._scripted_plan(run_id)
+            if provider == "cloud" and not (stage == "cycle" and scenario == "kometa") and stage != "eval":
+                self._probe_scripted_steps(run_id, prompt)
             if proposal is not None:
                 _validate_proposal(proposal)
             status = "awaiting_approval" if proposal else "completed"
@@ -740,6 +780,132 @@ class AgentRuntime:
             with self._connect() as connection:
                 connection.execute("UPDATE runs SET status='failed', error=? WHERE id=?", (str(error), run_id))
             self._trace(run_id, "error", {"error": str(error)})
+
+    def _probe_scripted_steps(self, run_id: str, prompt: str) -> None:
+        """Call the real model on each prepared observation without attributing fixture calls to it."""
+        from .model_probe import build_probe_payload, parse_probe_response
+
+        run = self.get_run(run_id)
+        stage, scenario = run["stage"], run["scenario"]
+        logical_kind = "cycle_step" if stage in {"cycle", "state"} else "cycle"
+        observations: list[dict[str, Any]] = []
+        observable_kinds = {
+            "tool", "tool_error", "search", "observation", "catalog",
+            "catalog_budget", "catalog_budget_guard", "context_assembly",
+            "filespace", "memory", "policy", "state", "index",
+        }
+        model = OpenAIResponses()
+        step_ordinal = 0
+        file_content: str | None = None
+        file_path = Path(__file__).parent / "data" / "file-space" / f"{run_id}.txt"
+        if scenario in {"large_response", "file_space"}:
+            file_content = file_path.read_text(encoding="utf-8")
+
+        for item in run["trace"]:
+            if item["kind"] != logical_kind:
+                if (stage == "cycle" and item["kind"] == "cycle"
+                        and item["data"].get("variant") == "before"):
+                    # The baseline failure is a separate counterfactual world.
+                    # Its tool errors are not part of the protected run's input.
+                    observations = []
+                if item["kind"] in observable_kinds:
+                    observations.append({"kind": item["kind"], "data": item["data"]})
+                continue
+
+            step = item["data"]
+            variant = step.get("variant")
+            if stage == "cycle" and scenario == "catalog_pressure" and variant == "before":
+                self._trace(run_id, "model_probe", {
+                    "step_ordinal": step_ordinal, "mode": "not_called",
+                    "exchange": {
+                        "mode": "not_called",
+                        "input": "Полный каталог остановлен проверкой учебного бюджета до отправки запроса.",
+                        "output": "Ответа модели нет: вызова OpenAI API на этом шаге не было.",
+                        "note": "Это отказ харнесса до вызова модели, а не ошибка модели.",
+                    },
+                })
+                step_ordinal += 1
+                observations = []
+                continue
+
+            override_context: str | None = None
+            file_snapshot: dict[str, Any] | None = None
+            if file_content is not None:
+                decision_at = file_content.find("Финальное решение:")
+                if stage == "cycle" and scenario == "large_response":
+                    if variant == "before":
+                        override_context = file_content[:1200]
+                    else:
+                        excerpt = file_content[decision_at:decision_at + 350]
+                        override_context = f"Фрагмент из [f-kometa-large]:\n{excerpt}"
+                elif stage == "tools" and scenario == "file_space":
+                    override_context = (
+                        file_content if variant == "before"
+                        else file_content[decision_at:decision_at + 350]
+                    )
+                file_snapshot = {
+                    "characters": len(file_content),
+                    "sha256": hashlib.sha256(file_content.encode("utf-8")).hexdigest(),
+                    "final_decision_offset": decision_at,
+                    "download_url": f"/api/filespace/{run_id}",
+                    "model_context_characters": len(override_context or ""),
+                    "final_fact_in_model_context": "Финальное решение:" in (override_context or ""),
+                }
+
+            # These are actual tool/search observations captured before the
+            # logical step. The prepared check and expected answer are excluded.
+            prior_result: Any = observations
+            payload = build_probe_payload(
+                prompt, stage, scenario, item, prior_result,
+                override_context=override_context,
+            )
+            payload["model"] = getattr(model, "model", os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"))
+            response = model.send(payload)
+            answer = parse_probe_response(response)
+            tool_result_text = json.dumps(prior_result, ensure_ascii=False, indent=2)
+            if file_snapshot is not None:
+                tool_result_text = (
+                    f"read_file вернул {file_snapshot['characters']} символов; "
+                    f"финальное решение начинается с позиции {file_snapshot['final_decision_offset']}. "
+                    f"SHA-256: {file_snapshot['sha256']}. "
+                    f"Полный ответ: {file_snapshot['download_url']}"
+                )
+            exchange = {
+                "mode": "actual",
+                "input": (
+                    f"Инструкции:\n{payload['instructions']}\n\n"
+                    f"Сообщение:\n{payload['input'][0]['content']}"
+                ),
+                "output": (
+                    f"Ответ: {answer['answer']}\n"
+                    f"Следующий шаг: {answer['next_step']}\n"
+                    f"Фактов достаточно: {'да' if answer['has_enough_evidence'] else 'нет'}"
+                ),
+                "tool_result": tool_result_text,
+                "download_url": file_snapshot["download_url"] if file_snapshot else None,
+                "response_id": response.get("id"),
+                "usage": response.get("usage"),
+                "note": (
+                    "Сбойные данные и вызов инструмента подготовлены харнессом; "
+                    "ответ модели получен через OpenAI API. Выбор инструмента в этом "
+                    "опыте нельзя приписывать модели."
+                ),
+            }
+            self._trace(run_id, "model_probe", {
+                "step_ordinal": step_ordinal,
+                "variant": variant,
+                "mode": "actual",
+                "model": payload["model"],
+                "request_payload": payload,
+                "response_output": response.get("output", []),
+                "response_id": response.get("id"),
+                "usage": response.get("usage"),
+                "parsed_answer": answer,
+                "file_snapshot": file_snapshot,
+                "exchange": exchange,
+            })
+            step_ordinal += 1
+            observations = []
 
     def resume_run(self, run_id: str, background: bool = False) -> dict[str, Any]:
         run = self.get_run(run_id)
@@ -776,6 +942,35 @@ class AgentRuntime:
             {"at": item["at"], "kind": item["kind"], "data": json.loads(item["data"])}
             for item in trace_rows
         ]
+        if run["provider"] == "cloud":
+            if run["execution"] == "model_experiment":
+                probes = {
+                    item["data"]["step_ordinal"]: item["data"]["exchange"]
+                    for item in run["trace"] if item["kind"] == "model_probe"
+                }
+                logical_kind = "cycle_step" if run["stage"] in {"cycle", "state"} else "cycle"
+                ordinal = 0
+                for item in run["trace"]:
+                    if item["kind"] == logical_kind:
+                        if ordinal in probes:
+                            item["data"]["model_exchange"] = probes[ordinal]
+                        ordinal += 1
+            elif run["execution"] == "model":
+                latest_exchange = None
+                for item in run["trace"]:
+                    if item["kind"] == "model":
+                        latest_exchange = _cloud_model_exchange(item["data"])
+                        item["data"]["model_exchange"] = latest_exchange
+                    elif item["kind"] == "cycle_step":
+                        if item["data"].get("selection_source") == "openai_api" and latest_exchange:
+                            item["data"]["model_exchange"] = latest_exchange
+                        elif item["data"].get("iteration") == 0:
+                            item["data"]["model_exchange"] = {
+                                "mode": "not_called",
+                                "input": "Харнесс только составил план и ограничения цикла.",
+                                "output": "Первый запрос к модели будет на следующем шаге.",
+                                "note": "План шага 0 создан до вызова OpenAI API.",
+                            }
         run["eval_report"] = next(
             (item["data"] for item in reversed(run["trace"]) if item["kind"] == "eval"), None
         )

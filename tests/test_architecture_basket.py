@@ -1,8 +1,11 @@
 """The public basket description must describe the scenarios actually evaluated."""
 
 import unittest
+import json
+from unittest.mock import patch
 
 from demo_service.architecture_eval import basket_spec, run_architecture_basket
+from demo_service.runtime import OpenAIResponses
 
 
 class ArchitectureBasketTests(unittest.TestCase):
@@ -16,11 +19,15 @@ class ArchitectureBasketTests(unittest.TestCase):
         results = self.report["scenarios"]
         self.assertEqual(len(definitions), 12)
         self.assertEqual([item["id"] for item in definitions], [item["id"] for item in results])
+        self.assertEqual(len({item["prompt"] for item in definitions}), len(definitions))
         for definition, result in zip(definitions, results):
             with self.subTest(case=definition["id"]):
                 self.assertEqual((definition["stage"], definition["scenario"]),
                                  (result["stage"], result["scenario"]))
                 self.assertEqual(set(definition["checks"]), set(result["checks"]))
+                self.assertEqual(definition["prompt"], result["prompt"])
+                start = next(item for item in result["trace"] if item["kind"] == "start")
+                self.assertEqual(start["data"]["prompt"], definition["prompt"])
 
     def test_split_scenarios_pass_without_compound_trace(self) -> None:
         cases = {item["id"]: item for item in self.report["scenarios"]}
@@ -33,6 +40,38 @@ class ArchitectureBasketTests(unittest.TestCase):
         self.assertNotIn("index", semantic_kinds)
         self.assertNotIn("policy", conflict_kinds)
         self.assertNotIn("filespace", contract_kinds)
+
+    def test_cloud_basket_calls_model_in_every_case(self) -> None:
+        def fake_send(_client, payload):
+            content = payload["input"][0]["content"]
+            enough = "Финальное решение:" in content
+            answer = {
+                "answer": "Финальная дата — 3 декабря 2026 года [f-kometa-large], версия 4." if enough else "Недостаточно данных.",
+                "next_step": "Проверить источник и продолжить.",
+                "has_enough_evidence": enough,
+            }
+            return {
+                "id": "test-model-response",
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(answer, ensure_ascii=False)}]}],
+            }
+
+        with patch.object(OpenAIResponses, "__init__", return_value=None), patch.object(
+            OpenAIResponses, "send", autospec=True, side_effect=fake_send,
+        ) as send:
+            report = run_architecture_basket(provider="cloud")
+
+        self.assertEqual(len(report["scenarios"]), 12)
+        self.assertEqual(len({case["prompt"] for case in report["scenarios"]}), 12)
+        self.assertGreaterEqual(send.call_count, 12)
+        for case in report["scenarios"]:
+            with self.subTest(case=case["id"]):
+                self.assertTrue(case["passed"], case.get("state_after"))
+                probes = [event for event in case["trace"] if event["kind"] == "model_probe"]
+                logical_kind = "cycle_step" if case["stage"] in {"cycle", "state"} else "cycle"
+                steps = [event for event in case["trace"] if event["kind"] == logical_kind]
+                self.assertEqual(len(probes), len(steps))
+                self.assertTrue(case["checks"]["Каждый шаг имеет реальный ответ модели или явный отказ до вызова"])
+                self.assertTrue(any(event["data"]["mode"] == "actual" for event in probes))
 
 
 if __name__ == "__main__":

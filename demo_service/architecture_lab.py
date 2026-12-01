@@ -7,6 +7,7 @@ experiments: their calls are chosen by the harness, not attributed to an LLM.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
@@ -14,6 +15,7 @@ from typing import Any, Callable
 from mcp import Client
 
 from .mcp_gateway import MCPGateway, MCPToolError
+from .file_space import save_demo_file
 from .world import DemoWorld
 
 
@@ -294,6 +296,7 @@ def _tools_catalog_scope(trace: Trace, path: Path) -> str:
     filtered_characters = sum(len(item["name"]) + len(item["description"]) for item in reading_tools)
     trace("catalog", {
         "variant": "before", "tool_names": [item["name"] for item in catalog],
+        "tools": catalog,
         "count": len(catalog), "description_characters": full_characters,
         "problem": "Весь каталог доступен ещё до выбора шага",
     })
@@ -306,8 +309,9 @@ def _tools_catalog_scope(trace: Trace, path: Path) -> str:
     })
     trace("catalog", {
         "variant": "after", "tool_names": [item["name"] for item in reading_tools],
+        "tools": reading_tools,
         "count": len(reading_tools), "description_characters": filtered_characters,
-        "rule": "Для этапа поиска подготовлены только инструменты чтения; модель в этом опыте не вызывается",
+        "rule": "Для этапа поиска подготовлены только инструменты чтения",
     })
     trace("cycle", {
         "input": "Тот же запрос", "call": f"Показать {len(reading_tools)} инструментов чтения",
@@ -324,7 +328,10 @@ def _tools_file_space(trace: Trace, path: Path, run_id: str) -> str:
     world.add_file("f-kometa-large", "Комета — длинный рабочий документ", content, "2026-11-22T12:00:00+03:00")
     file = gateway.sync_call("read_file", {"file_id": "f-kometa-large"})
     trace("tool", {"name": "read_file", "arguments": {"file_id": file["id"]},
-                   "result": {"id": file["id"], "content_characters": len(file["content"])}})
+                   "result": {"id": file["id"], "content_characters": len(file["content"]),
+                              "sha256": hashlib.sha256(file["content"].encode("utf-8")).hexdigest(),
+                              "final_decision_offset": file["content"].find("Финальное решение:"),
+                              "download_url": f"/api/filespace/{run_id}"}})
     trace("filespace", {
         "variant": "before", "file_id": file["id"], "full_characters": len(file["content"]),
         "model_context_characters": len(file["content"]),
@@ -337,9 +344,7 @@ def _tools_file_space(trace: Trace, path: Path, run_id: str) -> str:
         "check": "Дата находится в конце; длинный текст вытесняет полезные факты",
         "variant": "before",
     })
-    FILE_SPACE.mkdir(parents=True, exist_ok=True)
-    target = FILE_SPACE / f"{run_id}.txt"
-    target.write_text(file["content"], encoding="utf-8")
+    target = save_demo_file(FILE_SPACE, run_id, file["content"])
     stored_content = target.read_text(encoding="utf-8")
     decision_at = stored_content.find("Финальное решение:")
     if decision_at < 0:

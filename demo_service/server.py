@@ -127,7 +127,9 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                 elif path == "/api/eval":
                     from .architecture_eval import run_architecture_basket
 
-                    self._json(200, run_architecture_basket())
+                    self._json(200, run_architecture_basket(
+                        provider=str(body.get("provider", "cloud")),
+                    ))
                 elif path == "/api/eval/compare":
                     from .eval_runner import run_comparison
 

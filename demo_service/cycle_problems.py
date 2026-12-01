@@ -7,6 +7,7 @@ boundary and context assembly as the demo, but are not attributed to an LLM.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import tempfile
@@ -16,6 +17,7 @@ from typing import Any, Callable
 from mcp import Client
 
 from .mcp_gateway import MCPGateway
+from .file_space import save_demo_file
 from .world import DemoWorld
 
 
@@ -125,6 +127,7 @@ def _wiki_unavailable(trace: Trace, directory: Path) -> str:
     })
 
     mails = gateway.sync_call("search_mail", {"query": "Комета"})
+    trace("tool", {"name": "search_mail", "arguments": {"query": "Комета"}, "result": mails})
     mail_check = guard.observe(
         "search_mail", {"query": "Комета"}, mails,
         source_ids=[item["id"] for item in mails],
@@ -138,6 +141,8 @@ def _wiki_unavailable(trace: Trace, directory: Path) -> str:
 
     files = gateway.sync_call("search_files", {"query": "Комета"})
     plan = gateway.sync_call("read_file", {"file_id": files[0]["id"]})
+    trace("tool", {"name": "search_files", "arguments": {"query": "Комета"}, "result": files})
+    trace("tool", {"name": "read_file", "arguments": {"file_id": plan["id"]}, "result": plan})
     file_check = guard.observe(
         "search_files+read_file", {"query": "Комета", "file_id": plan["id"]},
         {"id": plan["id"], "updated_at": plan["updated_at"]}, source_ids=[plan["id"]],
@@ -217,6 +222,8 @@ def _catalog_pressure(trace: Trace, directory: Path) -> str:
     ]
     full = actual + extras
     selected = [item for item in actual if item["name"] in READ_NAMES]
+    # Deliberately small per-step allocation for the demo, not the model's
+    # maximum context window. The estimate below is not tokenizer output.
     context_budget = 8192
     reserved_for_history = 4200
 
@@ -232,41 +239,56 @@ def _catalog_pressure(trace: Trace, directory: Path) -> str:
             "reserved_history_tokens": reserved_for_history,
             "headroom_tokens": context_budget - reserved_for_history - estimated_tokens,
             "tool_names": [item["name"] for item in items],
+            "tool_schemas": items,
             "actual_mcp_methods": len(actual),
             "fixture_methods": len(extras) if variant == "before" else 0,
             "estimation": "Приближение: 4 символа на токен; это не измерение токенизатором модели",
+            "budget_kind": "Учебный рабочий бюджет одного шага, не предел контекста модели",
         }
 
     before, after = measure(full, "before"), measure(selected, "after")
     trace("catalog_budget", before)
-    _step(trace, iteration=1, title="Собрали весь каталог", input_summary="Запрос пользователя и история уже занимают часть контекста.",
-          decision_summary="До выбора шага объявить модели все подключённые методы.",
+    available_for_tools = context_budget - reserved_for_history
+    overflow = max(0, -before["headroom_tokens"])
+    trace("catalog_budget_guard", {
+        "decision": "filter_before_model_call", "model_called": False,
+        "working_budget_tokens": context_budget,
+        "reserved_history_tokens": reserved_for_history,
+        "available_for_tools_tokens": available_for_tools,
+        "estimated_catalog_tokens": before["estimated_tokens"],
+        "estimated_overflow_tokens": overflow,
+        "reason": "Полный каталог не помещается в учебный бюджет шага",
+    })
+    _step(trace, iteration=1, title="Проверили полный каталог", input_summary="Учебный бюджет шага: 8192; под историю зарезервировано 4200.",
+          decision_summary="Харнесс проверяет схемы до обращения к модели.",
           tool_summary=f"MCP discovery: {len(actual)} методов стенда + {len(extras)} демонстрационных методов",
-          result_summary=f"Описания и схемы: ≈{before['estimated_tokens']} токенов; остаётся {before['headroom_tokens']}.",
-          progress_summary="Фактов о «Комете» ещё нет; контекст потрачен до первого поиска.",
-          next_step="Оставить только инструменты чтения для текущего этапа.", status="warning", variant="before")
+          result_summary=(f"Для схем доступно {available_for_tools}; каталог оценён в ≈{before['estimated_tokens']}. "
+                          f"Расчётное превышение: ≈{overflow} токенов."),
+          progress_summary="Проверка рабочего бюджета не прошла; модель не вызывалась.",
+          next_step="Сузить список до инструментов чтения и повторить проверку.", status="warning", variant="before")
     trace("cycle", {
         "variant": "before",
-        "observation": f"Модели объявлено {before['count']} методов; схемы занимают ≈{before['estimated_tokens']} токенов",
-        "check": "Это измерение расхода контекста, а не доказательство неверного выбора моделью.",
+        "observation": (f"Каталог из {before['count']} методов не прошёл проверку учебного бюджета шага: "
+                        f"превышение ≈{overflow} токенов"),
+        "check": "Харнесс остановил сборку контекста до вызова модели; это не сбой модели.",
     })
     trace("catalog_budget", after)
     _step(trace, iteration=2, title="Сузили каталог до чтения", input_summary="Пока ищем факты, запись в сервисы не нужна.",
           decision_summary="Объявить только поиск и чтение Почты, Диска и Вики.",
           tool_summary="Фильтр каталога по этапу задачи и правам",
-          result_summary=f"Осталось {after['count']} методов, ≈{after['estimated_tokens']} токенов; свободно {after['headroom_tokens']}.",
-          progress_summary=f"Освободили ≈{before['estimated_tokens'] - after['estimated_tokens']} токенов под историю и источники.",
+          result_summary=f"Осталось {after['count']} методов, ≈{after['estimated_tokens']} токенов схем; в учебном бюджете свободно {after['headroom_tokens']}.",
+          progress_summary=f"Освободили ≈{before['estimated_tokens'] - after['estimated_tokens']} токенов под источники и ответ.",
           next_step="Теперь можно выбрать первый поисковый вызов.", status="progress")
     trace("cycle", {
         "variant": "after",
         "observation": f"Для этапа чтения оставлено {after['count']} методов и ≈{after['estimated_tokens']} токенов схем",
-        "check": "Инструменты записи отсутствуют; бюджет контекста увеличился.",
+        "check": "Инструменты записи отсутствуют; список помещается в учебный бюджет шага.",
     })
     return (
-        f"До первого вызова каталог из {before['count']} методов занимал примерно "
-        f"{before['estimated_tokens']} токенов. После отбора осталось {after['count']} "
-        f"инструментов чтения и примерно {after['estimated_tokens']} токенов. "
-        "Это оценка расхода контекста, не измерение точности выбора модели."
+        f"Каталог из {before['count']} методов превышает учебный рабочий бюджет шага "
+        f"примерно на {overflow} токенов. Харнесс не вызвал модель с полным каталогом: "
+        f"после отбора осталось {after['count']} инструментов чтения и примерно "
+        f"{after['estimated_tokens']} токенов схем. Расчёт грубый: размер JSON / 4."
     )
 
 
@@ -281,6 +303,15 @@ def _large_response(trace: Trace, directory: Path, run_id: str) -> str:
     world.add_file(source_id, "Комета — длинный рабочий документ", content, "2026-11-22T12:00:00+03:00")
     file = gateway.sync_call("read_file", {"file_id": source_id})
     full_content = file["content"]
+    trace("tool", {
+        "name": "read_file", "arguments": {"file_id": source_id},
+        "result": {
+            "id": source_id, "content_characters": len(full_content),
+            "sha256": hashlib.sha256(full_content.encode("utf-8")).hexdigest(),
+            "final_decision_offset": full_content.find("Финальное решение:"),
+            "download_url": f"/api/filespace/{run_id}",
+        },
+    })
     budget = 1200
     naive_context = full_content[:budget]
 
@@ -313,9 +344,7 @@ def _large_response(trace: Trace, directory: Path, run_id: str) -> str:
         "check": "В контексте нет достаточного подтверждения для ответа.",
     })
 
-    FILE_SPACE.mkdir(parents=True, exist_ok=True)
-    target = FILE_SPACE / f"{run_id}.txt"
-    target.write_text(full_content, encoding="utf-8")
+    target = save_demo_file(FILE_SPACE, run_id, full_content)
     stored_content = target.read_text(encoding="utf-8")
     start = stored_content.find("Финальное решение:")
     if start < 0:
