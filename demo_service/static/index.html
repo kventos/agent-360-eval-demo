@@ -104,6 +104,7 @@
     .stage-outcome pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
     .basket-section { margin-top: 20px; padding: 18px; border: 1px solid #536781; border-radius: 13px; background: #0e1728; }
     .basket-section[hidden] { display: none; }
+    #prompt-input[hidden] { display: none; }
     .basket-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 15px; }
     .basket-head h3 { margin: 0 0 5px; font-size: 21px; }
     .basket-head p { margin: 0; color: #b7c8dc; font-size: 15px; line-height: 1.4; }
@@ -365,10 +366,10 @@
     <main class="layout">
       <div class="stack">
         <section class="panel" aria-labelledby="request-title">
-          <div class="panel-head"><div><h2 id="request-title">1 · Запрос</h2><p>Один вход в систему. На выбранном этапе меняется путь запроса.</p></div></div>
+          <div class="panel-head"><div><h2 id="request-title">1 · Запрос</h2><p id="request-description">Один вход в систему. На выбранном этапе меняется путь запроса.</p></div></div>
           <div class="panel-body">
-            <label class="tiny-label" for="prompt">Сообщение пользователя</label>
-            <textarea id="prompt" spellcheck="true">Найди последние договорённости по проекту «Комета» и создай встречу с командой завтра в 15:00.</textarea>
+            <div id="prompt-input"><label class="tiny-label" for="prompt">Сообщение пользователя</label>
+            <textarea id="prompt" spellcheck="true">Найди последние договорённости по проекту «Комета» и создай встречу с командой завтра в 15:00.</textarea></div>
 
             <p id="scenario-caption" class="scenario-caption"></p>
             <div id="cycle-scenario-control" class="cycle-scenario-control" hidden><label class="tiny-label" for="cycle-scenario">Что показать в агентском цикле</label><select id="cycle-scenario"></select></div>
@@ -428,7 +429,7 @@
 
       const $ = id => document.getElementById(id);
       const ui = {
-        prompt: $("prompt"), provider: $("provider"), modelStatus: $("model-status"), fault: $("fault"), run: $("run"),
+        prompt: $("prompt"), promptInput: $("prompt-input"), requestTitle: $("request-title"), requestDescription: $("request-description"), provider: $("provider"), modelStatus: $("model-status"), fault: $("fault"), run: $("run"),
         reset: $("reset"), approve: $("approve"), reject: $("reject"), resume: $("resume"), eval: $("eval"), compare: $("compare"),
         message: $("message"), status: $("status"), runId: $("run-id"), summary: $("summary"), summaryLabel: $("summary-label"),
         proposal: $("proposal"), trace: $("trace"), traceCount: $("trace-count"),
@@ -755,7 +756,10 @@
         ui.stageExecution.textContent = stageLabel(stage);
         const label = typeof scenario === "object" ? scenario.label : "";
         ui.scenarioCaption.replaceChildren();
-        ui.scenarioCaption.append(element("strong", "", stage.id === "eval" ? "Корзина: " : "Сценарий: "), document.createTextNode(stage.id === "eval" ? "запрос и данные указаны в карточке каждого кейса; поле выше не влияет на прогон" : label || scenarioId(stage)));
+        ui.scenarioCaption.append(element("strong", "", stage.id === "eval" ? "Корзина: " : "Сценарий: "), document.createTextNode(stage.id === "eval" ? "запрос и данные указаны в карточке каждого кейса" : label || scenarioId(stage)));
+        ui.promptInput.hidden = stage.id === "eval";
+        ui.requestTitle.textContent = stage.id === "eval" ? "1 · Запросы корзины" : "1 · Запрос";
+        ui.requestDescription.textContent = stage.id === "eval" ? "У каждого кейса свой запрос. Выберите его в корзине выше." : "Один вход в систему. На выбранном этапе меняется путь запроса.";
         ui.actionControls.hidden = stage.id !== "cycle" || isDiagnosticScenario();
         if (stage.id === "state" && scenario?.id === "approval_gate") {
           $("mode-safe").checked = true;
