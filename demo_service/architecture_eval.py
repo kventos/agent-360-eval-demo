@@ -171,9 +171,9 @@ def _large_response_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 def _search_semantic_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
     before = _event(_bad_run("search", "semantic_paraphrase"), "search", "before")
     after = _event(run, "search", "after")
-    exact = next((item["data"] for item in run["trace"] if item["kind"] == "search" and item["data"].get("query") == "PRJ-482"), {})
+    lexical = next((item["data"] for item in run["trace"] if item["kind"] == "search" and not item["data"].get("variant")), {})
     checks = {
-        "Точный код найден BM25": any(hit["id"] == "m-code" for hit in exact.get("hits", [])),
+        "BM25 не находит смысловой запрос": lexical.get("mode") == "lexical" and not lexical.get("hits"),
         "Пересказ пропущен текстовой веткой": not before.get("hits"),
         "Пересказ найден гибридным поиском": any(hit["id"] == "f-move" for hit in after.get("hits", [])),
     }
@@ -382,9 +382,7 @@ CASE_PROMPTS: dict[str, str] = {
         "В рабочем документе «Кометы» найди окончательно утверждённые дату "
         "и время демо и дай ссылку на документ."
     ),
-    "search/semantic_paraphrase": (
-        "Когда перенесли встречу по «Комете»? Отдельно найди письмо с кодом PRJ-482."
-    ),
+    "search/semantic_paraphrase": "Когда показываем прототип клиенту?",
     "search/stale_private": (
         "Какое решение о переносе встречи «Кометы» сейчас действует? "
         "Проверь подтверждающие источники."
@@ -436,11 +434,11 @@ def basket_spec() -> dict[str, Any]:
          ["Наивное обрезание потеряло решение", "Нужный факт найден в файле",
           "Ссылка на источник сохранена", "Версия источника сохранена",
           "Полный файл не помещён в контекст", "Цикл получил результат проверки"]),
-        ("search", "semantic_paraphrase", [21, 22], "Точный и смысловой поиск",
-         "Письмо с кодом PRJ-482 и файл с пересказом переноса встречи.",
-         "Запрос о переносе не повторяет слова полезного файла.",
-         "BM25 находит точный код; гибридный поиск находит пересказ.", False,
-         ["Точный код найден BM25", "Пересказ пропущен текстовой веткой",
+        ("search", "semantic_paraphrase", [21, 22], "Смысловой поиск",
+         "Файл о переносе демонстрации без слов из запроса.",
+         "Короткий вопрос о показе прототипа не повторяет слова полезного файла.",
+         "BM25 не находит документ; гибридный поиск находит его по смыслу.", False,
+         ["BM25 не находит смысловой запрос", "Пересказ пропущен текстовой веткой",
           "Пересказ найден гибридным поиском"]),
         ("search", "stale_private", [23, 24], "Версия и права источника",
          "Индекс содержит старую страницу Вики и файл другой команды.",

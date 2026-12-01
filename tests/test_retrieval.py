@@ -49,7 +49,7 @@ class HybridSearchTest(unittest.TestCase):
         exact = document("m-code", "Договор KMT-742", "Номер договора для закупки")
         semantic = document("m-move", "Демонстрация", "Показ сдвинули на пятницу")
         unrelated = document("m-other", "Отчёт", "Бюджет отдела")
-        query = "Когда перенесли встречу?"
+        query = "Когда показываем прототип клиенту?"
         embedder = KnownVectors({
             exact.embedding_text: [0.0, 1.0],
             semantic.embedding_text: [1.0, 0.0],

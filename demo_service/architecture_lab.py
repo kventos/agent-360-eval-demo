@@ -85,15 +85,14 @@ def _search_index(*, include_stale_private: bool = True):
 def _search_semantic_paraphrase(trace: Trace, *, protected: bool) -> str:
     variant = "after" if protected else "before"
     index, verify, _, _ = _search_index(include_stale_private=False)
-    exact = index.search("PRJ-482", user_id="danil", mode="lexical", verify_source=verify)
+    query = "Когда показываем прототип клиенту?"
+    lexical = index.search(query, user_id="danil", mode="lexical", verify_source=verify)
     trace("search", {
-        "query": "PRJ-482", "mode": "lexical", "channels": exact["channels"],
-        "hits": exact["hits"], "explanation": "Редкий точный код находит BM25",
+        "query": query, "mode": "lexical", "channels": lexical["channels"],
+        "hits": lexical["hits"], "explanation": "Слова запроса не совпали с текстом файла",
     })
-    _cycle_step(trace, variant, 1, "Проверяем точный код", "Найти PRJ-482",
-                "BM25 по точному коду", "Найдено письмо [m-code]",
-                "Точное совпадение подтверждено")
-    query = "Когда перенесли встречу?"
+    _cycle_step(trace, variant, 1, "Ищем по словам", query,
+                "BM25", "Совпадений нет", "Нужен другой способ поиска")
     mode = "hybrid" if protected else "lexical"
     result = index.search(query, user_id="danil", mode=mode, verify_source=verify)
     trace("search", {
@@ -106,14 +105,14 @@ def _search_semantic_paraphrase(trace: Trace, *, protected: bool) -> str:
     found = {item["id"] for item in result["hits"]}
     if protected and "f-move" not in found:
         raise ValueError("Локальная модель не нашла пересказ: проверьте корзину поиска")
-    _cycle_step(trace, variant, 2, "Ищем формулировку без кода", query,
+    _cycle_step(trace, variant, 2, "Добавляем смысловой поиск" if protected else "Повторяем поиск по словам", query,
                 "BM25 + векторный поиск" if protected else "Только BM25",
                 "Найден пересказ [f-move]" if protected else "Пересказ [f-move] пропущен",
                 f"Подтверждённых источников: {len(result['hits'])}",
                 "completed" if protected else "partial")
     return (
-        "Точный код найден [m-code], а гибридный поиск нашёл пересказ [f-move]."
-        if protected else "Точный код найден [m-code], но по вопросу без кода BM25 не нашёл пересказ [f-move]."
+        "Гибридный поиск нашёл файл о демонстрации [f-move] по смыслу запроса."
+        if protected else "BM25 не нашёл файл о демонстрации [f-move] по словам запроса."
     )
 
 

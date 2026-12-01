@@ -72,11 +72,11 @@ STAGES: tuple[dict[str, Any], ...] = (
         "change": "Сравниваем кандидатов двух веток и отбрасываем закрытый или устаревший источник.",
         "components": ["Чат", "Agent Runtime", "Inference", "Состояние задачи", "BM25", "Векторный индекс", "RAG"],
         "execution": "experiment",
-        "scenario": {"id": "semantic_paraphrase", "label": "Пересказ не найден", "prompt": DEFAULT_PROMPT},
+        "scenario": {"id": "semantic_paraphrase", "label": "Пересказ не найден", "prompt": "Когда показываем прототип клиенту?"},
         "scenarios": [
             {
                 "id": "semantic_paraphrase", "label": "Пересказ не найден", "nav_label": "Смысловой запрос",
-                "slides": [21, 22], "prompt": DEFAULT_PROMPT,
+                "slides": [21, 22], "prompt": "Когда показываем прототип клиенту?",
                 "problem": "Текстовый поиск не находит документ, когда запрос пересказывает его своими словами.",
                 "component": "BM25 и векторный поиск с объединением кандидатов",
                 "change": "Сравниваем выдачу текстовой ветки с гибридной и проверяем найденный источник.",

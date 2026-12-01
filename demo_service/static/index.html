@@ -971,7 +971,7 @@
           wiki_unavailable: [/(повтор\S*|снова|ещё раз|Вики недоступна|таймаут)/gi, /(частичн\S*|Вики недоступна|не провер\S*|останов\S*|без прогресса)/gi],
           catalog_pressure: [/(вызова OpenAI API не было|не помещается|превыш\S*|ответа модели нет)/gi, /(отобра\S*|метод\S* чтения|письм\S*|источник\S*)/gi],
           large_response: [/(не указано|неизвестн\S*|недостаточ\S*|определить нельзя|нет подтверждения)/gi, /(3 декабря|11:00|версия 4|f-kometa-large)/gi],
-          semantic_paraphrase: [/(не наш\S*|пропущен\S*|нет результат\S*)/gi, /(перенес\S*|сдвину\S*|f-move|векторн\S*)/gi]
+          semantic_paraphrase: [/(не наш\S*|пропущен\S*|нет результат\S*)/gi, /(демонстрац\S*|пятниц\S*|f-move)/gi]
         };
         const pattern = patterns[pairedConfig()?.scenario]?.[variant === "bad" ? 0 : 1];
         if (!pattern) { target.textContent = source || "Ответ модели ещё не получен."; return; }
