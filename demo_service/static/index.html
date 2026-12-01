@@ -47,7 +47,7 @@
     .brand { display: flex; align-items: center; gap: 14px; letter-spacing: .02em; font-size: 16px; font-weight: 800; }
     .brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border: 3px solid var(--orange); border-radius: 12px 12px 12px 3px; color: var(--orange); transform: rotate(-11deg); font-size: 20px; line-height: 1; }
     .brand-mark span { transform: rotate(11deg); }
-    .layout { display: grid; grid-template-columns: minmax(420px, .91fr) minmax(600px, 1.35fr); gap: 20px; align-items: start; }
+    .layout { display: block; }
     .architecture-panel { margin: 20px 0; }
     .architecture-panel .panel-head { align-items: center; }
     .architecture-panel .panel-body { padding-top: 17px; }
@@ -73,18 +73,15 @@
     .slide-focus-result { margin-top: 9px; color: #f9d5bd; font-size: 13px; font-weight: 750; }
     .slide-focus-actions { display: grid; gap: 8px; min-width: 210px; }
     .slide-focus-actions .button { width: 100%; }
-    .stage-content { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.35fr); gap: 20px; align-items: start; }
-    .stage-summary { display: grid; gap: 12px; }
+    .stage-content { display: block; }
+    .stage-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
     .stage-field { display: grid; gap: 5px; }
     .stage-field strong { color: var(--muted); font-size: 10px; font-weight: 850; letter-spacing: .09em; text-transform: uppercase; }
     .stage-field span { font-size: 14px; line-height: 1.35; }
     .stage-field.new span { color: #ffac86; font-weight: 760; }
-    .stage-execution { display: inline-flex; align-self: start; width: fit-content; padding: 5px 9px; border: 1px solid #5a6f8d; border-radius: 999px; color: #b5d7ef; font-size: 11px; font-weight: 750; }
-    .architecture-map { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 7px; min-height: 112px; padding: 15px; background: #0e1728; border: 1px solid #40506b; border-radius: 12px; }
-    .architecture-node { padding: 7px 10px; border: 1px solid #526078; border-radius: 8px; background: #172338; color: #e2ebf5; font-size: 12px; font-weight: 720; }
-    .architecture-node.new { border-color: var(--orange); background: #422a28; color: #ffd0b9; }
-    .architecture-node.future { opacity: .35; }
-    .architecture-legend { width: 100%; margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+    .stage-execution { display: inline-flex; grid-column: 1 / -1; align-self: start; width: fit-content; padding: 5px 9px; border: 1px solid #5a6f8d; border-radius: 999px; color: #b5d7ef; font-size: 11px; font-weight: 750; }
+    .demo-toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+    .demo-toolbar .button.primary { min-width: 220px; }
     .stage-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 16px; }
     .stage-comparison[hidden] { display: none; }
     .stage-outcome { padding: 13px 15px; border: 1px solid #526079; border-radius: 10px; background: #111b2e; }
@@ -131,11 +128,8 @@
     .basket-model-step + .basket-model-step { border-top: 1px solid #354c66; margin-top: 11px; padding-top: 11px; }
     .basket-model-step strong { display: block; margin-bottom: 5px; font-size: 13px; }
     .basket-model-step p { max-height: 180px; margin: 3px 0; overflow: auto; color: #cbdced; font-size: 12px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .scenario-caption { margin: 10px 0 0; color: var(--muted); font-size: 12px; }
-    .scenario-caption strong { color: var(--text); }
-    .model-mode-note { margin: 15px 0; padding: 11px 13px; border: 1px solid #4d6680; border-radius: 9px; background: #112238; color: #bfd9ef; font-size: 12px; line-height: 1.45; }
-    .action-controls[hidden] { display: none; }
-    .stack { display: grid; gap: 20px; min-width: 0; }
+    .stack { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.4fr); gap: 20px; min-width: 0; align-items: start; }
+    .stack .eval-panel { grid-column: 1 / -1; }
     .panel { min-width: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 18px 45px #00000018; }
     .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 23px 25px 0; }
     .panel-head h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
@@ -151,19 +145,9 @@
     }
     textarea::placeholder { color: #7f8ca2; }
     textarea:read-only { border-color: #3c4960; }
-    .control-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; margin-top: 17px; }
     select { width: 100%; height: 43px; padding: 0 12px; appearance: none; border: 1px solid #45536c; border-radius: 10px; background: #0f1728; color: var(--text); }
     .select-wrap { position: relative; }
     .select-wrap:after { content: "⌄"; position: absolute; top: 5px; right: 12px; pointer-events: none; color: var(--muted); font-size: 22px; }
-    .segmented { display: grid; grid-template-columns: 1fr 1fr; height: 43px; padding: 3px; background: #0f1728; border: 1px solid #45536c; border-radius: 10px; }
-    .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-    .segmented label { display: grid; place-items: center; border-radius: 7px; color: var(--muted); cursor: pointer; font-size: 13px; font-weight: 800; }
-    .segmented input:checked + label { color: #111727; background: var(--blue); }
-    .segmented input:focus-visible + label { outline: 3px solid var(--orange); outline-offset: 2px; }
-    .fault-toggle { display: flex; align-items: flex-start; gap: 12px; margin: 20px 0; padding: 14px 15px; border: 1px solid #764e3b; border-radius: 12px; background: #302620; cursor: pointer; }
-    .fault-toggle input { width: 19px; height: 19px; margin: 1px 0 0; accent-color: var(--orange); flex: none; }
-    .fault-toggle strong { display: block; color: #ffd5bf; font-size: 14px; }
-    .fault-toggle small { display: block; margin-top: 3px; color: #c6a99c; font-size: 12px; }
     .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
     .button { display: inline-flex; align-items: center; justify-content: center; min-height: 43px; padding: 10px 16px; border: 1px solid #55627a; border-radius: 10px; background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 800; white-space: nowrap; transition: transform .15s, background .15s; }
     .button:not(:disabled):hover { transform: translateY(-1px); background: #273651; }
@@ -174,7 +158,6 @@
     .button.subtle { background: transparent; }
     .button.wide { flex: 1; }
     .button[hidden] { display: none; }
-    .button-row-secondary { margin-top: 11px; }
     .message { min-height: 42px; display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin-top: 18px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; background: #101829; font-size: 13px; }
     .message::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--blue); }
     .message.error { color: #ffd0d2; border-color: #764451; background: var(--red-soft); }
@@ -255,17 +238,10 @@
     .trace-step.active .trace-heading { color: #d2edff; }
     .count { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 800; }
 
-    .event-list, .eval-list { display: grid; gap: 10px; }
-    .state-summary { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
-    .state-count { padding: 5px 9px; border: 1px solid #4b6380; border-radius: 999px; color: #b9d8ef; font-size: 11px; font-weight: 750; }
-    .state-diff { margin-top: 12px; color: var(--muted); font-size: 12px; }
-    .state-diff strong { display: block; margin-bottom: 5px; color: var(--text); }
-    .state-diff ul { margin: 0; padding-left: 18px; }
-    .state-diff li { margin: 3px 0; }
+    .eval-list { display: grid; gap: 10px; }
     .event, .eval-item { display: flex; justify-content: space-between; gap: 18px; padding: 14px 15px; border: 1px solid #40506a; border-radius: 11px; background: #111b2e; }
-    .event-title, .eval-title { font-size: 14px; font-weight: 800; }
-    .event-meta, .eval-detail { margin-top: 5px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
-    .event-id { flex: none; color: #7f9ab9; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+    .eval-title { font-size: 14px; font-weight: 800; }
+    .eval-detail { margin-top: 5px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
     .eval-result { flex: none; align-self: flex-start; padding: 4px 8px; border-radius: 999px; font-size: 10px; font-weight: 850; letter-spacing: .04em; text-transform: uppercase; }
     .eval-result.pass { color: #adf3d2; background: var(--green-soft); }
     .eval-result.fail { color: #ffb6ba; background: var(--red-soft); }
@@ -285,9 +261,8 @@
 
     @media (max-width: 1150px) {
       .stage-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .layout { grid-template-columns: 1fr; }
-      .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-      .stack .panel:first-child { grid-column: 1 / -1; }
+      .stack { grid-template-columns: 1fr; }
+      .stack .eval-panel { grid-column: auto; }
       .trace { max-height: 390px; }
     }
     @media (max-width: 720px) {
@@ -295,15 +270,14 @@
       .cycle-slide-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; }
       .slide-focus { align-items: stretch; flex-direction: column; }
       .slide-focus-actions { width: 100%; }
-      .stage-content { grid-template-columns: 1fr; }
+      .stage-summary { grid-template-columns: 1fr; }
       .stage-comparison { grid-template-columns: 1fr; }
       .basket-head, .basket-grid, .basket-fields, .basket-checks { display: grid; grid-template-columns: 1fr; }
       .basket-list { max-height: 300px; }
       .trace-fields, .model-exchange-fields { grid-template-columns: 1fr; }
       .trace-viewer-head { align-items: flex-start; flex-direction: column; }
       .shell { padding: 18px 15px 32px; }
-      .control-row, .stack { grid-template-columns: 1fr; }
-      .stack .panel:first-child { grid-column: auto; }
+      .demo-toolbar .button.primary { min-width: 0; }
       .panel-head { padding: 18px 18px 0; }
       .panel-body { padding: 17px 18px 18px; }
       .button { flex: 1; }
@@ -333,7 +307,22 @@
             <div class="stage-field"><strong>Что проверяем</strong><span id="stage-change"></span></div>
             <span id="stage-execution" class="stage-execution"></span>
           </div>
-          <div id="architecture-map" class="architecture-map" aria-label="Компоненты системы"></div>
+        </div>
+        <div class="demo-toolbar">
+          <button id="run" class="button primary" type="button">Запустить агента</button>
+          <button id="reset" class="button subtle" type="button">Сбросить стенд</button>
+          <button id="approve" class="button approve" type="button" hidden>Подтвердить действие</button>
+          <button id="reject" class="button danger" type="button" hidden>Отклонить</button>
+          <button id="resume" class="button" type="button" hidden>Повторить планирование</button>
+        </div>
+        <div id="message" class="message" role="status" aria-live="polite">Выберите сценарий и запустите его.</div>
+        <div hidden aria-hidden="true">
+          <input id="prompt" type="hidden" value="Найди последние договорённости по проекту «Комета» и создай встречу с командой завтра в 15:00.">
+          <input id="provider" type="hidden" value="cloud">
+          <input type="radio" name="mode" id="mode-naive" value="naive" checked>
+          <input type="radio" name="mode" id="mode-safe" value="safe">
+          <input type="checkbox" id="fault" checked>
+          <div id="cycle-scenario-control"><select id="cycle-scenario"></select></div>
         </div>
         <section id="basket-section" class="basket-section" aria-labelledby="basket-title" hidden>
           <div class="basket-head"><div><h3 id="basket-title">Корзина качества</h3><p>Какие синтетические сценарии запускаем и что должно получиться.</p></div><button id="basket-run" class="button primary" type="button">Прогнать корзину</button></div>
@@ -346,42 +335,13 @@
 
     <main class="layout">
       <div class="stack">
-        <section class="panel" aria-labelledby="request-title">
-          <div class="panel-head"><div><h2 id="request-title">1 · Запрос</h2><p id="request-description">Один вход в систему. На выбранном этапе меняется путь запроса.</p></div></div>
-          <div class="panel-body">
-            <div id="prompt-input"><label class="tiny-label" for="prompt">Сообщение пользователя</label>
-            <textarea id="prompt" spellcheck="true">Найди последние договорённости по проекту «Комета» и создай встречу с командой завтра в 15:00.</textarea></div>
-
-            <p id="scenario-caption" class="scenario-caption"></p>
-            <div id="cycle-scenario-control" class="cycle-scenario-control" hidden><label class="tiny-label" for="cycle-scenario">Что показать в агентском цикле</label><select id="cycle-scenario"></select></div>
-            <div id="action-controls" class="action-controls">
-              <div class="control-row"><div><span class="tiny-label">Исполнение действия</span><div class="segmented" role="radiogroup" aria-label="Режим исполнения"><input type="radio" name="mode" id="mode-naive" value="naive" checked><label for="mode-naive">Без защиты</label><input type="radio" name="mode" id="mode-safe" value="safe"><label for="mode-safe">С защитой</label></div></div></div>
-              <label class="fault-toggle" for="fault"><input type="checkbox" id="fault" checked><span><strong>Создать встречу, затем вернуть таймаут</strong><small>Инструмент выполнит действие, но агент не увидит успешный ответ.</small></span></label>
-            </div>
-
-            <input id="provider" type="hidden" value="cloud">
-            <p id="model-status" class="model-mode-note">Сбойные данные и ответы инструментов подготовлены для опыта. Каждый запуск вызывает модель через OpenAI API и показывает её фактический ответ.</p>
-
-            <div class="buttons"><button id="run" class="button primary wide" type="button">Запустить агента</button><button id="reset" class="button subtle" type="button">Сбросить стенд</button></div>
-            <div class="buttons button-row-secondary"><button id="approve" class="button approve wide" type="button" disabled>Подтвердить действие</button><button id="reject" class="button danger" type="button" disabled>Отклонить</button><button id="resume" class="button" type="button" hidden>Повторить планирование</button></div>
-            <div id="message" class="message" role="status" aria-live="polite">Стенд готов. Запустите запрос, чтобы увидеть план агента.</div>
-          </div>
-        </section>
-
-        <section class="panel" aria-labelledby="events-title">
-          <div class="panel-head"><div><h2 id="events-title">Состояние сервисов</h2><p>Фактические объекты и изменения после запуска.</p></div><span id="event-count" class="count">0</span></div>
-          <div class="panel-body"><div id="state-summary" class="state-summary"></div><div id="events" class="event-list"><div class="empty"><strong>Календарь пуст</strong>События появятся после подтверждения действия.</div></div><div id="state-diff" class="state-diff"></div></div>
-        </section>
-      </div>
-
-      <div class="stack">
         <section class="panel" aria-labelledby="run-title">
-          <div class="panel-head"><div><h2 id="run-title">2 · Результат запуска</h2><p>Ответ, факты и предложенные действия выбранного сценария.</p></div><div class="status-wrap"><span id="status" class="status">Новый запуск</span><span id="run-id" class="run-id"></span></div></div>
+          <div class="panel-head"><div><h2 id="run-title">1 · Результат запуска</h2><p>Ответ, факты и предложенные действия выбранного сценария.</p></div><div class="status-wrap"><span id="status" class="status">Новый запуск</span><span id="run-id" class="run-id"></span></div></div>
           <div class="panel-body"><span id="summary-label" class="summary-label">Ответ агента</span><p id="summary" class="summary">Агент ещё не запущен.</p><div id="proposal" class="empty"><strong>Нет предложения</strong>После обработки запроса здесь появится действие для подтверждения.</div></div>
         </section>
 
         <section class="panel" aria-labelledby="trace-title">
-          <div class="panel-head"><div><h2 id="trace-title">3 · Путь запроса</h2><p>Листайте наблюдаемые шаги: вызов, результат и проверку.</p></div><span id="trace-count" class="count">0</span></div>
+          <div class="panel-head"><div><h2 id="trace-title">2 · Путь запроса</h2><p>Листайте наблюдаемые шаги: вызов, результат и проверку.</p></div><span id="trace-count" class="count">0</span></div>
           <div class="panel-body">
             <div class="trace-viewer" aria-live="polite">
               <div class="trace-viewer-head"><div><div id="trace-viewer-title" class="trace-viewer-title">Запрос ещё не запущен</div><div id="trace-viewer-subtitle" class="trace-viewer-subtitle">После запуска здесь появятся данные первого шага.</div></div><div class="trace-controls"><button id="trace-prev" type="button" aria-label="Предыдущий шаг" disabled>←</button><span id="trace-position" class="trace-position">0 / 0</span><button id="trace-next" type="button" aria-label="Следующий шаг" disabled>→</button></div></div>
@@ -394,14 +354,14 @@
           </div>
         </section>
 
-        <section class="panel" aria-labelledby="eval-title">
-          <div class="panel-head"><div><h2 id="eval-title">4 · Проверка сценариев</h2><p>Оцениваем ответ и реальные изменения после запуска.</p></div><div class="buttons"><button id="eval" class="button" type="button">Прогнать корзину</button><button id="compare" class="button" type="button">Сравнить исполнение действия</button></div></div>
+        <section class="panel eval-panel" aria-labelledby="eval-title">
+          <div class="panel-head"><div><h2 id="eval-title">3 · Проверка сценариев</h2><p>Оцениваем ответ и реальные изменения после запуска.</p></div><div class="buttons"><button id="eval" class="button" type="button">Прогнать корзину</button><button id="compare" class="button" type="button">Сравнить исполнение действия</button></div></div>
           <div class="panel-body"><p class="eval-intro">Проверка запускается на отдельном тестовом состоянии и возвращает стенд к исходной точке.</p><div id="eval-results" class="eval-list"><div class="empty"><strong>Проверок пока нет</strong>После прогона здесь появятся результаты сценариев.</div></div></div>
         </section>
       </div>
     </main>
 
-    <footer class="footer"><span>Демонстрационные данные · никакого доступа к личной почте или календарю</span><span>Сравните предложение агента, трейс и состояние сервиса</span></footer>
+    <footer class="footer"><span>Демонстрационные данные · никакого доступа к личной почте или календарю</span><span>Сравните ответ, трейс и проверки</span></footer>
   </div>
 
   <script>
@@ -410,14 +370,14 @@
 
       const $ = id => document.getElementById(id);
       const ui = {
-        prompt: $("prompt"), promptInput: $("prompt-input"), requestTitle: $("request-title"), requestDescription: $("request-description"), provider: $("provider"), modelStatus: $("model-status"), fault: $("fault"), run: $("run"),
+        prompt: $("prompt"), provider: $("provider"), fault: $("fault"), run: $("run"),
         reset: $("reset"), approve: $("approve"), reject: $("reject"), resume: $("resume"), eval: $("eval"), compare: $("compare"),
         message: $("message"), status: $("status"), runId: $("run-id"), summary: $("summary"), summaryLabel: $("summary-label"),
         proposal: $("proposal"), trace: $("trace"), traceCount: $("trace-count"),
-        events: $("events"), eventCount: $("event-count"), stateSummary: $("state-summary"), stateDiff: $("state-diff"), evalResults: $("eval-results"),
+        evalResults: $("eval-results"),
         stageNav: $("stage-nav"), stageNumber: $("architecture-step"), stageProblem: $("stage-problem"),
         stageComponent: $("stage-component"), stageChange: $("stage-change"), stageExecution: $("stage-execution"),
-        architectureMap: $("architecture-map"), stageComparison: $("stage-comparison"), scenarioCaption: $("scenario-caption"), actionControls: $("action-controls"),
+        stageComparison: $("stage-comparison"),
         cycleScenarioControl: $("cycle-scenario-control"), cycleScenario: $("cycle-scenario"), traceTechnical: $("trace-technical"), traceTechnicalContent: $("trace-technical-content"),
         cycleSlideNav: $("cycle-slide-nav"), slideFocus: $("slide-focus"), slideFocusKicker: $("slide-focus-kicker"),
         slideFocusTitle: $("slide-focus-title"), slideFocusDemo: $("slide-focus-demo"), slideFocusResult: $("slide-focus-result"),
@@ -452,13 +412,6 @@
         { id: "state", title: "Действие и состояние", problem: "Календарь создал встречу, но ответ потерялся; повтор может создать дубль.", component: "Журнал действий и устойчивый ID операции", change: "После таймаута сравниваем два и одно событие в календаре.", components: ["chat", "runtime", "inference", "rag", "indices", "source_check", "dialogue", "memory", "mcp", "policy", "file_space", "actions"], execution: "experiment", scenario: { id: "timeout_after_commit", label: "Таймаут после записи в календаре" } },
         { id: "eval", title: "Система оценки", problem: "По красивому ответу нельзя понять, что произошло в сервисах.", component: "Изолированные сценарии и проверки конечного состояния", change: "Смотрим исходный снапшот, трейс, итоговые изменения и проваленные проверки.", components: ["chat", "runtime", "inference", "rag", "indices", "source_check", "dialogue", "memory", "mcp", "policy", "file_space", "actions", "eval"], execution: "eval", scenario: { id: "basket", label: "Корзина проблемных сценариев" } }
       ];
-      const componentLabels = {
-        chat: "Чат", runtime: "Agent Runtime", inference: "Модель", rag: "RAG", indices: "Индексы сервисов",
-        source_check: "Проверка источника", dialogue: "Состояние диалога", memory: "Долгосрочная память",
-        mcp: "MCP Gateway", policy: "Правила и подтверждение", file_space: "Файловое пространство",
-        actions: "Журнал действий", eval: "Система оценки"
-      };
-
       function text(value) {
         if (value === null || value === undefined || value === "") return "";
         return typeof value === "string" ? value : JSON.stringify(value, null, 2);
@@ -530,7 +483,6 @@
           button.type = "button";
           button.role = "tab";
           button.id = `stage-tab-${stage.id}`;
-          button.setAttribute("aria-controls", "architecture-map");
           button.setAttribute("aria-selected", stage.id === selectedStage?.id ? "true" : "false");
           button.append(element("span", "", String(index + 1).padStart(2, "0")), document.createTextNode(stage.title));
           button.addEventListener("click", () => {
@@ -589,7 +541,7 @@
         const hasResult = scenario.demo_action === "compare" ? Boolean(lastComparison) : matchingRun;
         ui.slideFocusResult.textContent = hasResult ? scenario.outcome || "Сценарий воспроизведён." : "Сценарий ещё не запущен.";
         ui.slideJump.hidden = !hasResult;
-        ui.slideJump.textContent = scenario.focus_target === "state" ? "Открыть состояние сервисов" : scenario.focus_target === "comparison" ? "Открыть сравнение" : `Открыть шаг ${focusStepIndex(scenario) + 1}`;
+        ui.slideJump.textContent = scenario.focus_target === "state" ? "Открыть результат" : scenario.focus_target === "comparison" ? "Открыть сравнение" : `Открыть шаг ${focusStepIndex(scenario) + 1}`;
       }
       function basketValue(value) {
         if (Array.isArray(value)) return value.join("\n");
@@ -694,20 +646,6 @@
         });
         ui.basketDetail.append(checks);
       }
-      function renderArchitectureMap() {
-        const index = architectureStages.findIndex(stage => stage.id === selectedStage?.id);
-        const stageComponents = stage => [...(stage.components || []), ...(stage.added_components || stage.new_components || [])];
-        const active = new Set(architectureStages.slice(0, index + 1).flatMap(stageComponents));
-        const before = new Set(architectureStages.slice(0, index).flatMap(stageComponents));
-        const added = new Set(selectedStage?.added_components || selectedStage?.new_components || [...active].filter(id => !before.has(id)));
-        const all = [...new Set(architectureStages.flatMap(stageComponents))];
-        ui.architectureMap.replaceChildren();
-        all.forEach(id => {
-          const node = element("span", "architecture-node" + (active.has(id) ? added.has(id) ? " new" : "" : " future"), componentLabels[id] || id);
-          ui.architectureMap.append(node);
-        });
-        ui.architectureMap.append(element("p", "architecture-legend", "Оранжевый — появился на этом этапе · светлый — уже был · приглушённый — появится позже"));
-      }
       function selectStage(id, replacePrompt = true) {
         const stage = stageById(id) || architectureStages[0];
         if (!stage) return;
@@ -735,25 +673,17 @@
         ui.stageComponent.textContent = scenario?.component || stage.component || "Компонент выбранного этапа";
         ui.stageChange.textContent = scenario?.change || stage.change || "Сравните трейс и состояние после запуска.";
         ui.stageExecution.textContent = stageLabel(stage);
-        const label = typeof scenario === "object" ? scenario.label : "";
-        ui.scenarioCaption.replaceChildren();
-        ui.scenarioCaption.append(element("strong", "", stage.id === "eval" ? "Корзина: " : "Сценарий: "), document.createTextNode(stage.id === "eval" ? "запрос и данные указаны в карточке каждого кейса" : label || scenarioId(stage)));
-        ui.promptInput.hidden = stage.id === "eval";
-        ui.requestTitle.textContent = stage.id === "eval" ? "1 · Запросы корзины" : "1 · Запрос";
-        ui.requestDescription.textContent = stage.id === "eval" ? "У каждого кейса свой запрос. Выберите его в корзине выше." : "Один вход в систему. На выбранном этапе меняется путь запроса.";
-        ui.actionControls.hidden = stage.id !== "cycle" || isDiagnosticScenario();
         if (stage.id === "state" && scenario?.id === "approval_gate") {
           $("mode-safe").checked = true;
           ui.fault.checked = false;
         }
         ui.compare.hidden = !(stage.id === "state" && scenario?.demo_action === "compare") && stage.id !== "eval";
-        ui.run.hidden = scenario?.demo_action === "compare" || stage.id === "eval";
+        ui.run.hidden = isDiagnosticScenario() || scenario?.demo_action === "compare" || stage.id === "eval";
         ui.run.textContent = scenario?.id === "approval_gate" ? "Подготовить действие" : scenario?.id === "catalog_pressure" ? "Проверить бюджет шага" : stage.id === "cycle" && isDiagnosticScenario() ? "Воспроизвести ошибку" : isDiagnosticScenario() ? "Воспроизвести сценарий" : stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
         if (replacePrompt && scenario?.prompt) ui.prompt.value = scenario.prompt;
         renderStageNav();
         renderCycleSlides();
         renderSlideFocus();
-        renderArchitectureMap();
         renderBasket();
         renderStageComparison(currentRun?.stage === stage.id && currentRun?.scenario === scenarioId(stage) ? currentRun.comparison : null);
         syncPromptMode();
@@ -808,6 +738,8 @@
         ui.compare.disabled = busy || planning;
         ui.approve.disabled = busy || otherStage || !canApprove(currentRun);
         ui.reject.disabled = busy || otherStage || !canApprove(currentRun);
+        ui.approve.hidden = otherStage || !canApprove(currentRun);
+        ui.reject.hidden = otherStage || !canApprove(currentRun);
         ui.resume.hidden = currentRun?.status !== "interrupted";
         ui.resume.disabled = busy || currentRun?.status !== "interrupted";
       }
@@ -1226,7 +1158,6 @@
         }
         renderSlideFocus();
         if (run.stage === "eval" && (run.eval_report || run.eval?.scenarios)) renderEval(run.eval_report || run.eval);
-        ui.actionControls.hidden = selectedStage?.id !== "cycle" || isDiagnosticScenario();
         if (run.status === "failed") message(friendlyRunError(run.error || "Запуск завершился с ошибкой."), "error");
         updateButtons();
         schedulePoll(run);
@@ -1240,46 +1171,6 @@
             try { localStorage.setItem("agent360:baselineState", JSON.stringify(baselineState)); } catch (_) {}
           }
         }
-        const names = { mail: "Почта", files: "Файлы", wiki: "Вики", events: "Календарь", memory: "Память", sent_mail: "Отправлено" };
-        ui.stateSummary.replaceChildren();
-        Object.entries(names).forEach(([key, label]) => {
-          if (Array.isArray(state[key])) ui.stateSummary.append(element("span", "state-count", `${label}: ${state[key].length}`));
-        });
-        const events = state.events || state.calendar?.events || [];
-        ui.eventCount.textContent = String(events.length);
-        if (!events.length) empty(ui.events, "Календарь пуст", "События появятся после подтверждения действия.");
-        else {
-          ui.events.replaceChildren();
-          events.forEach(event => {
-            const item = element("div", "event");
-            const content = element("div", "");
-            content.append(element("div", "event-title", event.title || event.summary || event.name || "Событие"));
-            const meta = [event.start_at || event.start || event.starts_at || event.time, event.end_at || event.end || event.ends_at, event.status].filter(Boolean).join(" · ");
-            if (meta) content.append(element("div", "event-meta", meta));
-            item.append(content);
-            if (event.id !== undefined) item.append(element("span", "event-id", `#${event.id}`));
-            ui.events.append(item);
-          });
-        }
-        const changes = [];
-        Object.entries(names).forEach(([key, label]) => {
-          if (!Array.isArray(state[key]) || !Array.isArray(baselineState[key])) return;
-          const before = new Map(baselineState[key].map((record, index) => [String(record?.id ?? index), JSON.stringify(record)]));
-          let added = 0;
-          let updated = 0;
-          state[key].forEach((record, index) => {
-            const id = String(record?.id ?? index);
-            if (!before.has(id)) added += 1;
-            else if (before.get(id) !== JSON.stringify(record)) updated += 1;
-          });
-          if (added || updated) changes.push(`${label}: новых ${added}, изменённых ${updated}`);
-        });
-        ui.stateDiff.replaceChildren(element("strong", "", "Изменения с начала опыта"));
-        if (changes.length) {
-          const list = element("ul", "");
-          changes.forEach(change => list.append(element("li", "", change)));
-          ui.stateDiff.append(list);
-        } else ui.stateDiff.append(element("span", "", "Пока нет изменений"));
       }
       function renderEval(data) {
         if (data?.basket && Array.isArray(data.scenarios)) basketReport = data;
@@ -1455,7 +1346,7 @@
       });
       ui.slideJump.addEventListener("click", () => {
         const target = selectedScenario(selectedStage)?.focus_target;
-        if (target === "state") ui.events.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (target === "state") ui.summary.closest(".panel").scrollIntoView({ behavior: "smooth", block: "start" });
         else if (target === "comparison") ui.evalResults.scrollIntoView({ behavior: "smooth", block: "start" });
         else {
           selectTraceStep(focusStepIndex());
@@ -1473,9 +1364,9 @@
         try {
           const config = await request("/api/config");
           if (config.sample_prompt || config.default_prompt) ui.prompt.value = config.sample_prompt || config.default_prompt;
-          ui.modelStatus.textContent = config.cloud_available === false || config.providers?.cloud === false
-            ? "OpenAI API не настроен. Подключите ключ и обновите страницу: без вызова модели опыты не запускаются."
-            : `Каждый запуск вызывает ${config.model || "модель через OpenAI API"}. Данные и ответы инструментов в опытах подготовлены; ответ модели получаем через API.`;
+          if (config.cloud_available === false || config.providers?.cloud === false) {
+            message("OpenAI API не настроен. Без ключа опыты не запускаются.", "error");
+          }
           let architecture;
           try { architecture = await request("/api/architecture"); } catch (_) { architecture = null; }
           architectureStages = Array.isArray(architecture?.stages) && architecture.stages.length ? architecture.stages : fallbackStages;
