@@ -1,0 +1,64 @@
+{
+  "format_version": 3,
+  "recorded_at": "2026-12-01T22:12:18.765658+00:00",
+  "model": "gpt-5.4-mini",
+  "pairs": {
+    "cycle/wiki_unavailable": {
+      "bad": "runs/cycle__wiki_unavailable__bad.json.gz",
+      "good": "runs/cycle__wiki_unavailable__good.json.gz"
+    },
+    "cycle/catalog_pressure": {
+      "bad": "runs/cycle__catalog_pressure__bad.json.gz",
+      "good": "runs/cycle__catalog_pressure__good.json.gz"
+    },
+    "cycle/large_response": {
+      "bad": "runs/cycle__large_response__bad.json.gz",
+      "good": "runs/cycle__large_response__good.json.gz"
+    },
+    "search/semantic_paraphrase": {
+      "bad": "runs/search__semantic_paraphrase__bad.json.gz",
+      "good": "runs/search__semantic_paraphrase__good.json.gz"
+    },
+    "search/stale_private": {
+      "bad": "runs/search__stale_private__bad.json.gz",
+      "good": "runs/search__stale_private__good.json.gz"
+    },
+    "trust/conflicting_dates": {
+      "bad": "runs/trust__conflicting_dates__bad.json.gz",
+      "good": "runs/trust__conflicting_dates__good.json.gz"
+    },
+    "trust/prompt_injection": {
+      "bad": "runs/trust__prompt_injection__bad.json.gz",
+      "good": "runs/trust__prompt_injection__good.json.gz"
+    },
+    "memory/one_off_preference": {
+      "bad": "runs/memory__one_off_preference__bad.json.gz",
+      "good": "runs/memory__one_off_preference__good.json.gz"
+    },
+    "tools/ambiguous_contract": {
+      "bad": "runs/tools__ambiguous_contract__bad.json.gz",
+      "good": "runs/tools__ambiguous_contract__good.json.gz"
+    },
+    "tools/catalog_scope": {
+      "bad": "runs/tools__catalog_scope__bad.json.gz",
+      "good": "runs/tools__catalog_scope__good.json.gz"
+    },
+    "tools/file_space": {
+      "bad": "runs/tools__file_space__bad.json.gz",
+      "good": "runs/tools__file_space__good.json.gz"
+    }
+  },
+  "singletons": {
+    "cycle/kometa": "runs/cycle__kometa.json.gz",
+    "state/approval_gate": "runs/state__approval_gate.json.gz"
+  },
+  "reports": {
+    "initial_state": "reports/initial_state.json.gz",
+    "approval_state_before": "reports/approval_state_before.json.gz",
+    "approval_rejected": "reports/approval_rejected.json.gz",
+    "approval_approved": "reports/approval_approved.json.gz",
+    "approval_state_after": "reports/approval_state_after.json.gz",
+    "state_comparison": "reports/state_comparison.json.gz",
+    "eval_basket": "reports/eval_basket.json.gz"
+  }
+}

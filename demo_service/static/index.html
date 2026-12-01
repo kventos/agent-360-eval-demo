@@ -57,6 +57,11 @@
     .stage-button:hover { border-color: #7798bf; color: var(--text); }
     .stage-button[aria-selected="true"] { border-color: var(--orange); background: #382625; color: #fff1e8; }
     .stage-button[aria-selected="true"] span { color: #ff9e75; }
+    .demo-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 0 0 18px; padding: 11px 13px; border: 1px solid #536985; border-radius: 11px; background: #102037; }
+    .demo-mode > strong { margin-right: 5px; font-size: 13px; }
+    .demo-mode button { padding: 8px 11px; border: 1px solid #627997; border-radius: 8px; background: #17263d; color: #d7e8f7; font-weight: 800; }
+    .demo-mode button[aria-pressed="true"] { border-color: #ff875e; background: #3a2825; color: #fff1e9; }
+    .demo-mode small { flex: 1 1 270px; color: #b7cde6; font-size: 12px; line-height: 1.35; }
     .cycle-slide-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 0 0 18px; padding: 15px; border: 1px solid #40506b; border-radius: 12px; background: #0e1728; }
     .cycle-slide-nav[hidden] { display: none; }
     .cycle-slide-button { min-height: 76px; padding: 11px 13px; border: 1px solid #50627d; border-radius: 10px; background: #162237; color: #d3e2f1; text-align: left; font-size: 15px; font-weight: 800; }
@@ -355,6 +360,7 @@
     <section class="panel architecture-panel" aria-labelledby="architecture-title">
       <div class="panel-head"><h2 id="architecture-title">Прогон сценария</h2><span id="architecture-step" class="count"></span></div>
       <div class="panel-body">
+        <div class="demo-mode" role="group" aria-label="Режим демонстрации"><strong>Режим демонстрации</strong><button id="mode-recorded" type="button" aria-pressed="true">Записанные прогоны</button><button id="mode-live" type="button" aria-pressed="false">Новый запуск модели</button><small id="mode-description">Проверяю доступные записи…</small></div>
         <div id="stage-nav" class="stage-nav" role="tablist" aria-label="Этапы архитектуры"></div>
         <div id="cycle-slide-nav" class="cycle-slide-nav" role="tablist" aria-label="Отдельные сценарии доклада" hidden></div>
         <section id="slide-focus" class="slide-focus" aria-labelledby="slide-focus-title" hidden>
@@ -481,7 +487,8 @@
         traceViewerTitle: $("trace-viewer-title"), traceViewerSubtitle: $("trace-viewer-subtitle"),
         traceInput: $("trace-input"), traceCall: $("trace-call"), traceObservation: $("trace-observation"), traceCheck: $("trace-check"),
         modelMode: $("model-mode"), modelInput: $("model-input"), modelOutput: $("model-output"), modelNote: $("model-note"),
-        modelToolField: $("model-tool-field"), modelToolResult: $("model-tool-result"), modelToolDownload: $("model-tool-download")
+        modelToolField: $("model-tool-field"), modelToolResult: $("model-tool-result"), modelToolDownload: $("model-tool-download"),
+        modeRecorded: $("mode-recorded"), modeLive: $("mode-live"), modeDescription: $("mode-description")
       };
       const np = {
         lab: $("no-progress-lab"), layout: $("standard-layout"), toolbar: document.querySelector(".demo-toolbar"), title: $("np-title"), description: $("np-description"),
@@ -496,6 +503,8 @@
       let noProgressView = "bad";
       let noProgressPolling = { bad: null, good: null };
       let activePairKey = null;
+      let demoMode = "recorded";
+      let recordingCatalog = null;
       let repairGuides = {};
       let pairEvidence = null;
       let pairEvidenceIds = "";
@@ -824,11 +833,23 @@
         ui.message.hidden = Boolean(pair);
         if (pair) {
           np.title.textContent = `Один запрос — два прогона: ${scenario?.label || pair.scenario}`;
-          np.description.textContent = `Сначала запустите ошибочный агентский цикл, затем — тот же сценарий с исправлением. В каждом прогоне можно открыть любой шаг и сравнить вход модели, её ответ и решение цикла.`;
-          np.runBad.textContent = pair.scenario === "wiki_unavailable" ? "1. Запустить без проверки" : "1. Запустить ошибочный";
-          np.runGood.textContent = pair.scenario === "wiki_unavailable" ? "2. Запустить с проверкой" : "2. Запустить исправленный";
+          np.description.textContent = demoMode === "recorded"
+            ? "Сначала откройте запись ошибочного цикла, затем исправленного. В каждом можно листать шаги и сравнивать вход модели, ответ и решение харнесса. Запись показывает реальный прошлый вызов API без ожидания."
+            : "Сначала запустите ошибочный агентский цикл, затем — тот же сценарий с исправлением. В каждом прогоне можно открыть любой шаг и сравнить вход модели, её ответ и решение цикла.";
+          np.runBad.textContent = demoMode === "recorded" ? "1. Показать ошибочный прогон" : pair.scenario === "wiki_unavailable" ? "1. Запустить без проверки" : "1. Запустить ошибочный";
+          np.runGood.textContent = demoMode === "recorded" ? "2. Показать исправленный прогон" : pair.scenario === "wiki_unavailable" ? "2. Запустить с проверкой" : "2. Запустить исправленный";
         }
         ui.run.textContent = scenario?.id === "approval_gate" ? "Подготовить действие" : scenario?.id === "catalog_pressure" ? "Проверить бюджет шага" : stage.id === "cycle" && isDiagnosticScenario() ? "Воспроизвести ошибку" : isDiagnosticScenario() ? "Воспроизвести сценарий" : stage.execution === "experiment" ? "Запустить эксперимент" : stage.execution === "eval" ? "Запустить сценарий" : "Запустить агента";
+        if (demoMode === "recorded") {
+          ui.run.textContent = "Показать записанный прогон";
+          ui.eval.textContent = "Показать записанную корзину";
+          ui.basketRun.textContent = "Показать результаты корзины";
+          ui.compare.textContent = "Показать записанное сравнение";
+        } else {
+          ui.eval.textContent = "Прогнать корзину";
+          ui.basketRun.textContent = "Прогнать корзину";
+          ui.compare.textContent = "Сравнить исполнение действия";
+        }
         if (replacePrompt && scenario?.prompt) ui.prompt.value = scenario.prompt;
         renderStageNav();
         renderCycleSlides();
@@ -880,16 +901,18 @@
       function updateButtons() {
         const planning = currentRun?.status === "running";
         const otherStage = Boolean(currentRun?.stage && selectedStage?.id && currentRun.stage !== selectedStage.id);
+        const replayAction = demoMode === "recorded" && currentRun?.stage === "state" && currentRun?.scenario === "approval_gate";
+        const actionAvailable = demoMode !== "recorded" || replayAction;
         ui.run.disabled = busy || planning;
         ui.slideRun.disabled = busy || planning;
         ui.reset.disabled = busy || planning;
         ui.eval.disabled = busy || planning;
         ui.basketRun.disabled = busy || planning;
         ui.compare.disabled = busy || planning;
-        ui.approve.disabled = busy || otherStage || !canApprove(currentRun);
-        ui.reject.disabled = busy || otherStage || !canApprove(currentRun);
-        ui.approve.hidden = otherStage || !canApprove(currentRun);
-        ui.reject.hidden = otherStage || !canApprove(currentRun);
+        ui.approve.disabled = busy || otherStage || !actionAvailable || !canApprove(currentRun);
+        ui.reject.disabled = busy || otherStage || !actionAvailable || !canApprove(currentRun);
+        ui.approve.hidden = otherStage || !actionAvailable || !canApprove(currentRun);
+        ui.reject.hidden = otherStage || !actionAvailable || !canApprove(currentRun);
         ui.resume.hidden = currentRun?.status !== "interrupted";
         ui.resume.disabled = busy || currentRun?.status !== "interrupted";
       }
@@ -904,6 +927,36 @@
         const data = contentType.includes("json") ? await response.json() : { detail: await response.text() };
         if (!response.ok) throw new Error(text(data.detail || data.error || data.message || `HTTP ${response.status}`));
         return data;
+      }
+      function renderDemoMode() {
+        const available = Boolean(recordingCatalog?.available);
+        if (!available) demoMode = "live";
+        ui.modeRecorded.disabled = !available;
+        ui.modeRecorded.setAttribute("aria-pressed", demoMode === "recorded" ? "true" : "false");
+        ui.modeLive.setAttribute("aria-pressed", demoMode === "live" ? "true" : "false");
+        const date = recordingCatalog?.recorded_at ? new Date(recordingCatalog.recorded_at).toLocaleString("ru-RU") : "";
+        ui.modeDescription.textContent = demoMode === "recorded"
+          ? `Запись OpenAI API: ${recordingCatalog.model}, ${date}. Шаги, ответы и трейс сохранены; сейчас модель не вызывается.`
+          : available ? "Новый запуск вызывает OpenAI API и может занять время. Сохранённые записи остаются доступными." : "Записи ещё готовятся. Пока доступен новый запуск OpenAI API.";
+      }
+      function switchDemoMode(next) {
+        if (next === demoMode || (next === "recorded" && !recordingCatalog?.available)) return;
+        demoMode = next;
+        for (const variant of ["bad", "good"]) {
+          if (noProgressPolling[variant]) clearTimeout(noProgressPolling[variant]);
+          noProgressPolling[variant] = null;
+          noProgressRuns[variant] = null;
+          noProgressStep[variant] = 0;
+        }
+        noProgressView = "bad";
+        activePairKey = null;
+        pairEvidence = null;
+        pairEvidenceIds = "";
+        baselineState = null;
+        try { localStorage.removeItem("agent360:baselineState"); } catch (_) {}
+        clearScenarioResult();
+        renderDemoMode();
+        selectStage(selectedStage?.id || "cycle", false);
       }
       function noProgressSteps(run) {
         const logicalKind = run?.stage === "cycle" ? "cycle_step" : "cycle";
@@ -1076,7 +1129,7 @@
           : `Проверки сравнения нет. ${data.progress_summary || "Цикл не сравнивает этот результат с предыдущим."}\nСледующий шаг: ${data.next_step || "не записан"}`;
         const modelTextHighlights = ["wiki_unavailable", "catalog_pressure", "large_response", "semantic_paraphrase"].includes(config.scenario);
         np.proof.textContent = exchange.response_id
-          ? `Реальный ответ OpenAI API: ${exchange.response_id}. ${modelTextHighlights ? "Цветом отмечены слова из ответа модели; " : "Ответ модели показан дословно без оценочной подсветки; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
+          ? `${run?.replay?.recorded ? "Сохранённый реальный ответ OpenAI API" : "Реальный ответ OpenAI API"}: ${exchange.response_id}. ${modelTextHighlights ? "Цветом отмечены слова из ответа модели; " : "Ответ модели показан дословно без оценочной подсветки; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
           : exchange.mode === "not_called" ? "На этом шаге проверка остановила вызов до OpenAI API. Ответа модели здесь нет."
           : item ? "Шаг записан. Если ответ модели ещё не появился, вызов OpenAI API продолжается." : "Вызовы инструментов в контролируемом опыте задаёт стенд; ответы модели получаем через OpenAI API.";
         np.final.hidden = !run || run.status === "running";
@@ -1130,6 +1183,7 @@
         }
       }
       async function restoreNoProgress(key = activePairKey) {
+        if (demoMode === "recorded") return;
         const config = pairedConfig();
         if (!config || config.key !== key) return;
         let saved = savedPairRuns()[key] || {};
@@ -1170,6 +1224,16 @@
         noProgressRuns[variant] = { status: "running", trace: [] };
         renderNoProgress();
         try {
+          if (demoMode === "recorded") {
+            const result = await request("/api/recordings/run", "POST", {
+              stage: config.stage, scenario: config.scenario, variant
+            });
+            if (config.key !== activePairKey) return;
+            noProgressRuns[variant] = result;
+            renderNoProgress();
+            loadPairEvidence(config.key);
+            return;
+          }
           const result = await request("/api/runs", "POST", {
             prompt: ui.prompt.value.trim(), provider: "cloud", stage: config.stage,
             scenario: config[variant]
@@ -1569,14 +1633,14 @@
           }
           if (changedRun) selectStage(run.stage, false);
         }
-        try { if (runId(run)) localStorage.setItem("agent360:lastRunId", String(runId(run))); } catch (_) {}
+        try { if (runId(run) && !run.replay?.recorded) localStorage.setItem("agent360:lastRunId", String(runId(run))); } catch (_) {}
         const [statusLabel, statusKind] = statusInfo(run.status);
         const partial = run.stage === "cycle" && Array.isArray(run.trace) && run.trace.some(item => item.kind === "cycle_step" && item.data?.status === "partial");
         const label = partial ? "Частичный ответ" : statusLabel;
         const kind = partial ? "wait" : statusKind;
         ui.status.textContent = label;
         ui.status.className = "status" + (kind ? " " + kind : "");
-        ui.runId.textContent = runId(run) ? `#${runId(run)}${run.stage ? ` · ${stageById(run.stage)?.title || run.stage}` : ""}` : "";
+        ui.runId.textContent = runId(run) ? `#${runId(run)}${run.stage ? ` · ${stageById(run.stage)?.title || run.stage}` : ""}${run.replay?.recorded ? " · запись OpenAI API" : ""}` : "";
         ui.summaryLabel.textContent = isDiagnosticScenario(runStage) ? "Итог подготовленного сценария" : "Ответ агента";
         ui.summary.textContent = run.error ? friendlyRunError(run.error) : text(run.summary || run.answer || run.message || "Агент обрабатывает запрос.");
         if (selectedStage) ui.stageExecution.textContent = stageLabel(selectedStage);
@@ -1698,13 +1762,30 @@
         updateButtons();
       }
       async function refreshRun(id) { renderRun(await request(`/api/runs/${encodeURIComponent(id)}`)); await refreshState(); }
-      async function refreshState() { renderState(await request("/api/state")); }
+      async function refreshState() {
+        if (demoMode === "recorded" && recordingCatalog?.reports?.initial_state) {
+          renderState(await request("/api/recordings/report/initial_state"));
+        } else {
+          renderState(await request("/api/state"));
+        }
+      }
 
       ui.run.addEventListener("click", () => action(async () => {
         const prompt = ui.prompt.value.trim();
         if (!prompt) { message("Напишите запрос перед запуском.", "error"); return; }
         if (pollTimer) clearTimeout(pollTimer);
         selectedTraceIndex = 0;
+        if (demoMode === "recorded") {
+          const result = await request("/api/recordings/run", "POST", {
+            stage: selectedStage?.id || "cycle", scenario: scenarioId(selectedStage)
+          });
+          renderRun(result);
+          if (result.stage === "state" && result.scenario === "approval_gate") {
+            renderState(await request("/api/recordings/report/approval_state_before"));
+          } else await refreshState();
+          message("Показан сохранённый прогон OpenAI API. Модель сейчас не вызывалась.", "success");
+          return;
+        }
         const result = await request("/api/runs", "POST", { prompt, provider: "cloud", stage: selectedStage?.id || "cycle", scenario: scenarioId(selectedStage) });
         renderRun(result);
         if (runId(currentRun)) await refreshRun(runId(currentRun));
@@ -1714,6 +1795,12 @@
       }));
       ui.approve.addEventListener("click", () => action(async () => {
         if (!runId(currentRun)) return;
+        if (demoMode === "recorded") {
+          renderRun(await request("/api/recordings/report/approval_approved"));
+          renderState(await request("/api/recordings/report/approval_state_after"));
+          message("Показано сохранённое исполнение после подтверждения.", "success");
+          return;
+        }
         const id = runId(currentRun);
         const result = await request(`/api/runs/${encodeURIComponent(id)}/approve`, "POST", { mode: mode(), fault: ui.fault.checked });
         renderRun(result);
@@ -1722,6 +1809,12 @@
       }));
       ui.reject.addEventListener("click", () => action(async () => {
         if (!runId(currentRun)) return;
+        if (demoMode === "recorded") {
+          renderRun(await request("/api/recordings/report/approval_rejected"));
+          renderState(await request("/api/recordings/report/approval_state_before"));
+          message("Показан сохранённый отказ. Состояние сервисов не изменилось.");
+          return;
+        }
         const id = runId(currentRun);
         renderRun(await request(`/api/runs/${encodeURIComponent(id)}/reject`, "POST", {}));
         await refreshRun(id);
@@ -1741,7 +1834,7 @@
           noProgressStep[variant] = 0;
         }
         noProgressView = "bad";
-        await request("/api/reset", "POST", {});
+        if (demoMode === "live") await request("/api/reset", "POST", {});
         currentRun = null;
         lastComparison = null;
         basketReport = null;
@@ -1759,14 +1852,16 @@
         renderTrace([]);
         if (selectedStage) selectStage(selectedStage.id, false);
         await refreshState();
-        message("Стенд сброшен. Можно повторить сценарий.", "success");
+        message(demoMode === "recorded" ? "Экран очищен. Записанные прогоны доступны для повторного показа." : "Стенд сброшен. Можно повторить сценарий.", "success");
       }));
       ui.eval.addEventListener("click", () => action(async () => {
-        message("Запускаю сценарные проверки…");
-        const result = await request("/api/eval", "POST", { provider: "cloud", mode: mode() });
+        message(demoMode === "recorded" ? "Открываю результаты записанной корзины…" : "Запускаю сценарные проверки…");
+        const result = demoMode === "recorded"
+          ? await request("/api/recordings/report/eval_basket")
+          : await request("/api/eval", "POST", { provider: "cloud", mode: mode() });
         renderEval(result);
         await refreshState();
-        message("Сценарные проверки завершены. Изолированный прогон не меняет этот стенд.", "success");
+        message(demoMode === "recorded" ? "Показана записанная корзина; модель сейчас не вызывалась." : "Сценарные проверки завершены. Изолированный прогон не меняет этот стенд.", "success");
       }));
       ui.basketRun.addEventListener("click", () => ui.eval.click());
       np.runBad.addEventListener("click", () => startNoProgress("bad"));
@@ -1774,11 +1869,15 @@
       np.tabBad.addEventListener("click", () => { noProgressView = "bad"; renderNoProgress(); });
       np.tabGood.addEventListener("click", () => { if (!np.tabGood.disabled) { noProgressView = "good"; renderNoProgress(); } });
       ui.compare.addEventListener("click", () => action(async () => {
-        message("Готовлю один план для сравнения двух режимов…");
-        const result = await request("/api/eval/compare", "POST", { provider: "cloud" });
+        message(demoMode === "recorded" ? "Открываю записанное сравнение…" : "Готовлю один план для сравнения двух режимов…");
+        const result = demoMode === "recorded"
+          ? await request("/api/recordings/report/state_comparison")
+          : await request("/api/eval/compare", "POST", { provider: "cloud" });
         renderComparison(result);
-        message("Сравнение календарного действия завершено: в обоих режимах исполнен один и тот же план.", "success");
+        message(demoMode === "recorded" ? "Показано записанное сравнение без нового вызова модели." : "Сравнение календарного действия завершено: в обоих режимах исполнен один и тот же план.", "success");
       }));
+      ui.modeRecorded.addEventListener("click", () => switchDemoMode("recorded"));
+      ui.modeLive.addEventListener("click", () => switchDemoMode("live"));
       ui.tracePrev.addEventListener("click", () => selectTraceStep(selectedTraceIndex - 1));
       ui.traceNext.addEventListener("click", () => selectTraceStep(selectedTraceIndex + 1));
       ui.slideRun.addEventListener("click", () => {
@@ -1804,6 +1903,8 @@
       async function init() {
         try {
           const config = await request("/api/config");
+          try { recordingCatalog = await request("/api/recordings"); } catch (_) { recordingCatalog = { available: false }; }
+          renderDemoMode();
           if (config.sample_prompt || config.default_prompt) ui.prompt.value = config.sample_prompt || config.default_prompt;
           if (config.cloud_available === false || config.providers?.cloud === false) {
             message("OpenAI API не настроен. Без ключа опыты не запускаются.", "error");
@@ -1815,10 +1916,12 @@
           try { basketSpec = await request("/api/eval/basket"); } catch (_) { basketSpec = null; }
           selectStage(architecture?.default_stage || "cycle", true);
           await refreshState();
-          try {
-            const lastId = localStorage.getItem("agent360:lastRunId");
-            if (lastId) await refreshRun(lastId);
-          } catch (_) { try { localStorage.removeItem("agent360:lastRunId"); } catch (_) {} }
+          if (demoMode === "live") {
+            try {
+              const lastId = localStorage.getItem("agent360:lastRunId");
+              if (lastId) await refreshRun(lastId);
+            } catch (_) { try { localStorage.removeItem("agent360:lastRunId"); } catch (_) {} }
+          }
         } catch (error) {
           architectureStages = fallbackStages;
           selectStage("cycle", false);

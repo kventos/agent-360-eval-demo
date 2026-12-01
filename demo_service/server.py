@@ -76,6 +76,14 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     from .repair_guides import repair_guides
 
                     self._json(200, repair_guides())
+                elif path == "/api/recordings":
+                    from .recordings import recording_catalog
+
+                    self._json(200, recording_catalog())
+                elif path.startswith("/api/recordings/report/"):
+                    from .recordings import get_recorded_report
+
+                    self._json(200, get_recorded_report(path.rsplit("/", 1)[-1]))
                 elif path == "/api/eval/basket":
                     from .architecture_eval import basket_spec
 
@@ -86,7 +94,12 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     run_id = path.rsplit("/", 1)[-1]
                     if not re.fullmatch(r"[a-f0-9]{12}", run_id):
                         raise ValueError("Некорректный ID запуска")
-                    raw = (FILE_SPACE / f"{run_id}.txt").read_bytes()
+                    try:
+                        raw = (FILE_SPACE / f"{run_id}.txt").read_bytes()
+                    except FileNotFoundError:
+                        from .recordings import recorded_file_bytes
+
+                        raw = recorded_file_bytes(run_id)
                     self.send_response(200)
                     self.send_header("Content-Type", "text/plain; charset=utf-8")
                     self.send_header("Content-Disposition", f'attachment; filename="{run_id}.txt"')
@@ -119,6 +132,13 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                         stage=str(body.get("stage", "cycle")),
                         scenario=body.get("scenario"),
                     ))
+                elif path == "/api/recordings/run":
+                    from .recordings import get_recorded_run
+
+                    self._json(200, get_recorded_run(
+                        str(body.get("stage", "")), str(body.get("scenario", "")),
+                        body.get("variant"),
+                    ))
                 elif path.startswith("/api/runs/") and path.endswith("/resume"):
                     self._json(200, runtime.resume_run(path.split("/")[3], background=True))
                 elif path.startswith("/api/runs/") and path.endswith("/approve"):
@@ -146,9 +166,22 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     key = str(body.get("key", ""))
                     if key not in repair_guides():
                         raise ValueError("Неизвестный сценарий исправления")
-                    bad_id, good_id = str(body.get("bad_id", "")), str(body.get("good_id", ""))
-                    bad, good = runtime.get_run(bad_id), runtime.get_run(good_id)
                     stage, scenario = key.split("/", 1)
+                    bad_id, good_id = str(body.get("bad_id", "")), str(body.get("good_id", ""))
+                    try:
+                        bad = runtime.get_run(bad_id)
+                    except KeyError:
+                        from .recordings import get_recorded_run
+
+                        bad = get_recorded_run(stage, scenario, "bad")
+                    try:
+                        good = runtime.get_run(good_id)
+                    except KeyError:
+                        from .recordings import get_recorded_run
+
+                        good = get_recorded_run(stage, scenario, "good")
+                    if bad["id"] != bad_id or good["id"] != good_id:
+                        raise ValueError("ID прогонов не совпадают с сохранённой записью")
                     if (bad["stage"], bad["scenario"]) != (stage, f"{scenario}_bad"):
                         raise ValueError("Ошибочный запуск не относится к выбранному сценарию")
                     if (good["stage"], good["scenario"]) != (stage, scenario):

@@ -339,7 +339,7 @@ def _tools_catalog_scope(trace: Trace, path: Path, *, protected: bool) -> str:
 def _tools_file_space(trace: Trace, path: Path, run_id: str, *, protected: bool) -> str:
     variant = "after" if protected else "before"
     world, gateway = _world(path / "tools-file.sqlite3")
-    decision = "Финальное решение: демо проекта «Комета» 3 декабря в 11:00 МСК [m-kometa-new]."
+    decision = "Финальное решение: демо проекта «Комета» 3 декабря в 11:00 МСК [f-kometa-large]."
     content = ("Черновые обсуждения и комментарии.\n" * 950) + decision
     world.add_file("f-kometa-large", "Комета — длинный рабочий документ", content, "2026-11-22T12:00:00+03:00")
     found = _tool(trace, gateway, "search_files", {"query": "Комета"})
