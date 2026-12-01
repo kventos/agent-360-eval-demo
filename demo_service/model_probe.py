@@ -102,6 +102,12 @@ def build_probe_payload(
             f"{json.dumps(observation, ensure_ascii=False, sort_keys=True)}\n\n"
             "Что можно ответить сейчас и какой следующий шаг нужен?"
         )
+        if (stage == "search" and scenario in {"semantic_paraphrase", "semantic_paraphrase_bad"}
+                and _step_data(step).get("iteration") == 1):
+            content += (
+                "\n\nУточнение о поиске: mode=lexical означает, что запускался только BM25. "
+                "Пустое поле vector в этом наблюдении не является результатом векторного поиска."
+            )
 
     return {
         "instructions": PROBE_INSTRUCTIONS,
