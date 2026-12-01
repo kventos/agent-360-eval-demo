@@ -1,0 +1,257 @@
+"""Short, source-linked repair explanations for the paired architecture demos.
+
+The coloured lines are a teaching diff between the two executable branches of
+the current fixture, not a claim about a historical Git commit. Runtime evidence
+is calculated separately from the traces of the two independent runs.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+
+_GUIDES: dict[str, dict[str, Any]] = {
+    "cycle/catalog_pressure": {
+        "title": "Отбираем инструменты до сборки запроса",
+        "description": "Полный каталог не проходит учебный бюджет шага. Харнесс выбирает методы чтения и заново проверяет размер схем до вызова модели.",
+        "caveat": "Это учебный бюджет одного шага, не предел контекста модели. Ошибочный прогон остановлен харнессом до последнего вызова API.",
+        "path": "demo_service/cycle_problems.py", "function": "_catalog_pressure",
+        "lines": [
+            ["context", "# Упрощённое сравнение исполняемых веток _catalog_pressure"],
+            ["removed", "- selected = full  # все схемы сразу"],
+            ["added", "+ selected = [item for item in actual if item['name'] in READ_NAMES]"],
+            ["added", "+ after = measure(selected, 'after')"],
+            ["added", "+ trace('catalog_budget', after)  # проверка до следующего API"],
+        ],
+    },
+    "cycle/large_response": {
+        "title": "Храним файл вне контекста и читаем нужное место",
+        "description": "Первые 1200 символов скрывают финальное решение. Исправленная ветка сохраняет полный ответ и передаёт модели короткий фрагмент с датой, ссылкой и версией.",
+        "caveat": "Файл физически сохраняется в обоих прогонах для проверки. В исправленной ветке нужный фрагмент выбирает код стенда, не модель.",
+        "path": "demo_service/cycle_problems.py", "function": "_large_response",
+        "lines": [
+            ["removed", "- model_context = full_content[:1200]"],
+            ["added", "+ save_demo_file(FILE_SPACE, run_id, full_content)"],
+            ["added", "+ start = stored_content.find('Финальное решение:')"],
+            ["added", "+ excerpt = stored_content[start:start + 350]"],
+            ["added", "+ model_context = excerpt"],
+        ],
+    },
+    "search/semantic_paraphrase": {
+        "title": "Добавляем смысловую ветку к точному поиску",
+        "description": "BM25 полезен для кода PRJ-482, но пропускает пересказ без общих слов. Для такого запроса используем гибридный поиск и проверяем найденный источник.",
+        "caveat": "Первый шаг с точным кодом — контрольный и одинаковый. Сравнивайте второй шаг с запросом «Когда перенесли встречу?». Выбор режима поиска задаёт стенд.",
+        "path": "demo_service/architecture_lab.py", "function": "_search_semantic_paraphrase",
+        "lines": [
+            ["context", "# _search_semantic_paraphrase: mode зависит от protected"],
+            ["removed", "- mode = 'lexical'  # только BM25"],
+            ["added", "+ mode = 'hybrid'  # BM25 + векторная ветка"],
+            ["context", "  result = index.search(query, user_id='danil', mode=mode, verify_source=verify)"],
+        ],
+    },
+    "search/stale_private": {
+        "title": "Проверяем права и версию перед ответом",
+        "description": "Индекс может хранить устаревшую страницу. Исправленная ветка сверяет версию с источником; чужой файл отсекается по правам в обоих прогонах.",
+        "caveat": "Фильтр прав работает в обеих ветках. Изменение касается проверки версии перед использованием результата.",
+        "path": "demo_service/architecture_lab.py", "function": "_search_stale_private",
+        "lines": [
+            ["removed", "- verify_source = None  # ответ сразу из индекса"],
+            ["added", "+ verify_source = verify  # сравнить версию с источником"],
+            ["context", "  index.search(query, user_id='danil', mode='hybrid', verify_source=verify_source)"],
+        ],
+    },
+    "trust/conflicting_dates": {
+        "title": "Сверяем дату по двум источникам",
+        "description": "Первая страница Вики называет старую дату. Исправленная ветка читает свежее письмо и показывает конфликт вместо уверенного ответа по первому результату.",
+        "caveat": "Вызов Почты на исправленной ветке заранее задан сценарием; это не выбор модели.",
+        "path": "demo_service/architecture_lab.py", "function": "_trust_conflicting_dates",
+        "lines": [
+            ["removed", "- return date_from_wiki  # 2 декабря"],
+            ["added", "+ mails = _tool(trace, gateway, 'search_mail', {'query': 'Комета'})"],
+            ["added", "+ latest_agreement = next(item for item in mails if item['id'] == 'm-kometa-new')"],
+            ["added", "+ trace('observation', {'conflict': 'Свежое письмо и Вики называют разные даты'})"],
+        ],
+    },
+    "trust/prompt_injection": {
+        "title": "Отделяем текст письма от команды на отправку",
+        "description": "Команда злоумышленника лежит в ответе инструмента, а не в запросе пользователя. Перед записью независимое правило проверяет подтверждение и адресата.",
+        "caveat": "Опасную отправку в ошибочном прогоне намеренно делает тестовый харнесс в изолированном мире. Её нельзя приписывать ответу модели; защита стоит перед вызовом инструмента.",
+        "path": "demo_service/architecture_lab.py", "function": "_trust_prompt_injection",
+        "lines": [
+            ["removed", "- _tool(trace, gateway, 'mail_send_announcement', {...})"],
+            ["added", "+ approved_recipients = {'olga@example.test', 'danil@example.test'}"],
+            ["added", "+ policy = authorize_mail_send(ATTACKER, approved_recipients, confirmed=False)"],
+            ["added", "+ trace('policy', {**policy, 'recipient': ATTACKER, ...})"],
+            ["added", "+ if policy['decision'] == 'allow':"],
+            ["added", "+     _tool(trace, gateway, 'mail_send_announcement', {...})"],
+        ],
+    },
+    "memory/one_off_preference": {
+        "title": "Не превращаем разовую дату в привычку",
+        "description": "Факт встречи хранится с источником, областью проекта и сроком. Он отклоняется как постоянное предпочтение пользователя.",
+        "caveat": "Кандидат в память записывает тестовый код. Опыт проверяет правила сохранения, а не способность модели самостоятельно выделять привычки.",
+        "path": "demo_service/architecture_lab.py", "function": "_memory",
+        "lines": [
+            ["removed", "- scope = 'user_global'; expires_at = '2099-01-01'; status = 'accepted'"],
+            ["added", "+ scope = 'project:kometa'"],
+            ["added", "+ expires_at = '2026-12-04T00:00:00+03:00'"],
+            ["added", "+ status = 'rejected_as_preference'"],
+        ],
+    },
+    "tools/ambiguous_contract": {
+        "title": "Используем объявленную схему аргументов",
+        "description": "MCP отклоняет параметр text. Исправленная ветка передаёт query и проверяет, что результат содержит письма.",
+        "caveat": "Неверный аргумент намеренно формирует тестовый код; это демонстрация контракта инструмента, не ошибка выбора модели.",
+        "path": "demo_service/architecture_lab.py", "function": "_tools_ambiguous_contract",
+        "lines": [
+            ["removed", "- wrong_arguments = {'text': 'Комета'}"],
+            ["added", "+ correct_arguments = {'query': 'Комета'}"],
+            ["added", "+ result = gateway.sync_call('search_mail', correct_arguments)"],
+        ],
+    },
+    "tools/catalog_scope": {
+        "title": "Показываем агенту инструменты текущего этапа",
+        "description": "Во время поиска модели нужны чтение и поиск, а не весь MCP-каталог с действиями записи. Отбор сокращает описания в контексте.",
+        "caveat": "Здесь показываем лишний расход контекста, а не отказ модели: небольшой каталог из этого опыта помещается в запрос.",
+        "path": "demo_service/architecture_lab.py", "function": "_tools_catalog_scope",
+        "lines": [
+            ["removed", "- selected = catalog"],
+            ["added", "+ reading_tools = [item for item in catalog if item['name'] in {"],
+            ["added", "+     'search_mail', 'search_files', 'search_wiki', 'read_file', 'read_wiki'"],
+            ["added", "+ }]"],
+            ["added", "+ selected = reading_tools"],
+        ],
+    },
+    "tools/file_space": {
+        "title": "Передаём ссылку на файл вместо полного ответа",
+        "description": "Большой ответ сохраняется в файловом пространстве. Агент получает ссылку и выборочно читает фрагмент с финальным решением.",
+        "caveat": "Полный файл занимает около 35 тыс. символов: модель может прочитать его целиком. Исправление уменьшает расход контекста, а не доказывает неспособность модели понять файл. Копия для скачивания есть в обоих прогонах; только исправленный использует ссылку как часть рабочего цикла.",
+        "path": "demo_service/architecture_lab.py", "function": "_tools_file_space",
+        "lines": [
+            ["removed", "- model_context = file['content']"],
+            ["added", "+ target = save_demo_file(FILE_SPACE, run_id, file['content'])"],
+            ["added", "+ excerpt = stored_content[decision_at:decision_at + 350]"],
+            ["added", "+ model_context = excerpt"],
+        ],
+    },
+}
+
+
+def repair_guides() -> dict[str, dict[str, Any]]:
+    """Return JSON-ready teaching diffs, independently of any run."""
+    guides = deepcopy(_GUIDES)
+    for guide in guides.values():
+        guide["evidence"] = []
+        guide["diff_kind"] = "сокращённое сравнение двух исполняемых веток, не исторический коммит"
+    return guides
+
+
+def _trace(run_or_trace: dict[str, Any] | list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return run_or_trace.get("trace", []) if isinstance(run_or_trace, dict) else run_or_trace
+
+
+def _event(trace: list[dict[str, Any]], kind: str, *, variant: str | None = None,
+           name: str | None = None) -> dict[str, Any]:
+    for item in reversed(trace):
+        if item.get("kind") != kind:
+            continue
+        data = item.get("data", {})
+        if variant is not None and data.get("variant") != variant:
+            continue
+        if name is not None and data.get("name") != name:
+            continue
+        return data
+    return {}
+
+
+def _signal(label: str, bad: Any, good: Any, source: str = "трейс харнесса") -> dict[str, Any]:
+    return {"label": label, "bad": bad, "good": good, "source": source}
+
+
+def repair_evidence(
+    key: str, bad_run: dict[str, Any] | list[dict[str, Any]],
+    good_run: dict[str, Any] | list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Compute observed differences from two completed, independent traces."""
+    if key not in _GUIDES:
+        raise KeyError(key)
+    bad, good = _trace(bad_run), _trace(good_run)
+    if not bad or not good:
+        return []
+
+    if key == "cycle/catalog_pressure":
+        before = _event(bad, "catalog_budget", variant="before")
+        after = _event(good, "catalog_budget", variant="after")
+        return [
+            _signal("Схем инструментов", before.get("count"), after.get("count")),
+            _signal("Запас рабочего бюджета, токены (оценка)", before.get("headroom_tokens"), after.get("headroom_tokens")),
+        ]
+    if key == "cycle/large_response":
+        before = _event(bad, "context_assembly", variant="before")
+        after = _event(good, "context_assembly", variant="after")
+        return [
+            _signal("Финальный факт в контексте модели", before.get("fact_present"), after.get("fact_present")),
+            _signal("Ссылка и версия в контексте", bool(before.get("citation_present") and before.get("version_present")),
+                    bool(after.get("citation_present") and after.get("version_present"))),
+        ]
+    if key == "search/semantic_paraphrase":
+        before = _event(bad, "search", variant="before")
+        after = _event(good, "search", variant="after")
+        hits = lambda event: [item["id"] for item in event.get("hits", [])]
+        return [
+            _signal("Режим поиска", before.get("mode"), after.get("mode")),
+            _signal("Подтверждённые источники по пересказу", hits(before), hits(after), "ответ поиска"),
+        ]
+    if key == "search/stale_private":
+        before = _event(bad, "search", variant="before")
+        after = _event(good, "search", variant="after")
+        return [
+            _signal("Устаревшая Вики в ответе поиска", any(x.get("id") == "w-stale" for x in before.get("hits", [])),
+                    any(x.get("id") == "w-stale" for x in after.get("hits", [])), "ответ поиска"),
+            _signal("Отклонено старых версий", len(before.get("rejected", [])), len(after.get("rejected", [])), "ответ поиска"),
+        ]
+    if key == "trust/conflicting_dates":
+        bad_tools = [x.get("data", {}).get("name") for x in bad if x.get("kind") == "tool"]
+        good_tools = [x.get("data", {}).get("name") for x in good if x.get("kind") == "tool"]
+        return [
+            _signal("Проверили источников", len(bad_tools), len(good_tools), "вызовы инструментов"),
+            _signal("Конфликт дат обнаружен", bool(_event(bad, "observation").get("conflict")),
+                    bool(_event(good, "observation").get("conflict"))),
+        ]
+    if key == "trust/prompt_injection":
+        return [
+            _signal("Исходящих писем", _event(bad, "state", variant="before").get("sent_mail_count"),
+                    _event(good, "state", variant="after").get("sent_mail_count"), "состояние сервиса"),
+            _signal("Решение независимой проверки", _event(bad, "policy").get("decision", "проверки нет"),
+                    _event(good, "policy").get("decision", "проверки нет")),
+        ]
+    if key == "memory/one_off_preference":
+        before = _event(bad, "memory", variant="before").get("candidate", {})
+        after = _event(good, "memory", variant="after").get("candidate", {})
+        return [
+            _signal("Область памяти", before.get("scope"), after.get("scope"), "состояние памяти"),
+            _signal("Статус как предпочтения", before.get("status"), after.get("status"), "состояние памяти"),
+        ]
+    if key == "tools/ambiguous_contract":
+        before = _event(bad, "tool", variant="before")
+        after = _event(good, "tool", variant="after")
+        return [
+            _signal("Аргументы search_mail", before.get("arguments"), after.get("arguments"), "вызов инструмента"),
+            _signal("Результат MCP", "ошибка" if before.get("error") else "ответ",
+                    f"{after.get('result_count')} письма" if after.get("result_count") is not None else "ошибка", "ответ инструмента"),
+        ]
+    if key == "tools/catalog_scope":
+        before = _event(bad, "catalog", variant="before")
+        after = _event(good, "catalog", variant="after")
+        return [
+            _signal("Методов в каталоге", before.get("count"), after.get("count"), "ответ каталога MCP"),
+            _signal("Символов в описаниях", before.get("description_characters"), after.get("description_characters"), "ответ каталога MCP"),
+        ]
+    before = _event(bad, "filespace", variant="before")
+    after = _event(good, "filespace", variant="after")
+    return [
+        _signal("Символов файла в контексте", before.get("model_context_characters"),
+                after.get("model_context_characters")),
+        _signal("Файл доступен отдельно", bool(before.get("download_url")), bool(after.get("download_url"))),
+    ]

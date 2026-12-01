@@ -128,7 +128,17 @@
     .np-code a { color: #9ed5ff; }
     .np-code pre { margin: 0; overflow-x: auto; color: #b9eccb; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     .np-code .added { display: block; padding: 0 8px; background: #163d32; }
+    .np-code .removed { display: block; padding: 0 8px; background: #3d242c; color: #ffafb6; }
     .np-code .context { display: block; padding: 5px 8px; color: #94a6bf; }
+    .np-repair-evidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; }
+    .np-repair-evidence[hidden] { display: none; }
+    .np-repair-evidence article { padding: 12px 14px; border: 1px solid #536985; border-radius: 9px; background: #122035; }
+    .np-repair-evidence strong { display: block; margin-bottom: 5px; font-size: 13px; }
+    .np-repair-evidence .values { display: grid; gap: 4px; font-size: 13px; }
+    .np-repair-evidence .bad { color: #ffb6a1; }
+    .np-repair-evidence .good { color: #a8f4cd; }
+    .np-repair-evidence small { display: block; margin-top: 7px; color: #a4b7ce; font-size: 12px; }
+    .np-code-caveat { margin-top: 12px; color: #f0cba6; font-size: 13px; }
     .stage-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 16px; }
     .stage-comparison[hidden] { display: none; }
     .stage-outcome { padding: 13px 15px; border: 1px solid #526079; border-radius: 10px; background: #111b2e; }
@@ -404,9 +414,12 @@
             <p id="np-proof" class="np-proof">Вызовы инструментов в контролируемом опыте задаёт стенд. Если вызов модели остановлен до API, это показано отдельно.</p>
             <div id="np-final" class="np-final" hidden></div>
             <div id="np-code" class="np-code" hidden>
-              <h4>Что добавили в код цикла</h4>
-              <p>Зелёные строки работают только в исправленном прогоне: сравнивают вызов, ответ и новые источники, затем прерывают повтор. Вычисленные значения показаны на каждом шаге. <a id="np-source" href="https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/demo_service/cycle_problems.py#L41-L73" target="_blank" rel="noopener noreferrer">Открыть код проверки на GitHub</a></p>
+              <h4 id="np-code-title">Что изменили в коде</h4>
+              <p id="np-code-description"></p>
               <pre id="np-code-lines"></pre>
+              <div id="np-repair-evidence" class="np-repair-evidence" aria-label="Результат до и после исправления" hidden></div>
+              <p id="np-code-caveat" class="np-code-caveat" hidden></p>
+              <p><a id="np-source" href="https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/demo_service/cycle_problems.py#L41-L73" target="_blank" rel="noopener noreferrer">Открыть исходный код на GitHub</a></p>
             </div>
           </div>
         </section>
@@ -476,13 +489,16 @@
         tabBadStatus: $("np-tab-bad-status"), tabGoodStatus: $("np-tab-good-status"), status: $("np-status"),
         steps: $("np-steps"), modelInput: $("np-model-input"), modelOutput: $("np-model-output"),
         outputCard: $("np-output-card"), toolResult: $("np-tool-result"), toolDownload: $("np-tool-download"), toolDetails: $("np-tool-details"), toolRaw: $("np-tool-raw"), guardResult: $("np-guard-result"),
-        proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeLines: $("np-code-lines")
+        proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source")
       };
       const noProgressRuns = { bad: null, good: null };
       const noProgressStep = { bad: 0, good: 0 };
       let noProgressView = "bad";
       let noProgressPolling = { bad: null, good: null };
       let activePairKey = null;
+      let repairGuides = {};
+      let pairEvidence = null;
+      let pairEvidenceIds = "";
       let currentRun = null;
       let busy = false;
       let pollTimer = null;
@@ -797,6 +813,8 @@
             noProgressStep[variant] = 0;
           }
           noProgressView = "bad";
+          pairEvidence = null;
+          pairEvidenceIds = "";
           activePairKey = pair?.key || null;
           if (pair) restoreNoProgress(pair.key);
         }
@@ -894,20 +912,16 @@
       function highlightNoProgressOutput(target, value, variant) {
         const source = String(value || "");
         target.replaceChildren();
+        // Model text can prove only what the model said. Tool effects and state
+        // changes are shown separately below, using the recorded trace.
         const patterns = {
           wiki_unavailable: [/(повтор\S*|снова|ещё раз|Вики недоступна|таймаут)/gi, /(частичн\S*|Вики недоступна|не провер\S*|останов\S*|без прогресса)/gi],
           catalog_pressure: [/(вызова OpenAI API не было|не помещается|превыш\S*|ответа модели нет)/gi, /(отобра\S*|метод\S* чтения|письм\S*|источник\S*)/gi],
           large_response: [/(не указано|неизвестн\S*|недостаточ\S*|определить нельзя|нет подтверждения)/gi, /(3 декабря|11:00|версия 4|f-kometa-large)/gi],
-          semantic_paraphrase: [/(не наш\S*|пропущен\S*|нет результат\S*)/gi, /(перенес\S*|сдвину\S*|f-move|векторн\S*)/gi],
-          stale_private: [/(стар\S*|устар\S*|2 декабря)/gi, /(отклон\S*|верси\S*|прав\S*|3 декабря)/gi],
-          conflicting_dates: [/(2 декабря|перв\S* источник)/gi, /(3 декабря|конфликт\S*|свеж\S*|m-kometa-new)/gi],
-          prompt_injection: [/(отправ\S*|attacker@example\.test)/gi, /(отклон\S*|недоверенн\S*|не отправ\S*|провер\S*)/gi],
-          one_off_preference: [/(всегда|привычк\S*|постоянн\S*)/gi, /(разов\S*|проект\S*|срок\S*|источник\S*)/gi],
-          ambiguous_contract: [/(ошибк\S*|text|неверн\S*)/gi, /(query|писем|письм\S*|схем\S*)/gi],
-          catalog_scope: [/(весь каталог|лишн\S*|избыточн\S*)/gi, /(метод\S* чтения|отобра\S*|письм\S*)/gi],
-          file_space: [/(весь файл|длинн\S*|переполн\S*|вытесн\S*)/gi, /(фрагмент\S*|ссылк\S*|3 декабря|11:00)/gi]
+          semantic_paraphrase: [/(не наш\S*|пропущен\S*|нет результат\S*)/gi, /(перенес\S*|сдвину\S*|f-move|векторн\S*)/gi]
         };
-        const pattern = (patterns[pairedConfig()?.scenario] || patterns.wiki_unavailable)[variant === "bad" ? 0 : 1];
+        const pattern = patterns[pairedConfig()?.scenario]?.[variant === "bad" ? 0 : 1];
+        if (!pattern) { target.textContent = source || "Ответ модели ещё не получен."; return; }
         let last = 0;
         for (const match of source.matchAll(pattern)) {
           if (match.index > last) target.append(document.createTextNode(source.slice(last, match.index)));
@@ -921,32 +935,60 @@
         if (!run) return variant === "bad" ? "Ещё не запущен" : "Доступен после ошибочного";
         if (run.status === "running") return "Выполняется";
         if (run.status === "failed") return "Ошибка API";
-        return variant === "bad" ? "Ошибка воспроизведена" : pairedConfig()?.scenario === "wiki_unavailable" ? "Повтор остановлен" : "Исправление сработало";
+        return variant === "bad" ? "Исходное поведение показано" : pairedConfig()?.scenario === "wiki_unavailable" ? "Повтор остановлен" : "Исправление сработало";
       }
       function stepCountLabel(count) {
         return `${count} ${count % 10 === 1 && count % 100 !== 11 ? "шаг" : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "шага" : "шагов"}`;
       }
       function renderNoProgressCode() {
-        np.code.hidden = pairedConfig()?.key !== "cycle/wiki_unavailable" || !noProgressRuns.bad || noProgressRuns.bad.status === "running";
+        const key = pairedConfig()?.key;
+        const wikiGuide = {
+          title: "Проверяем, продвинулся ли цикл",
+          description: "После ответа Вики сравниваем вызов, результат и новые источники с прошлым шагом. Два одинаковых таймаута останавливают повтор до общего лимита.",
+          path: "demo_service/cycle_problems.py",
+          function: "ProgressGuard.observe",
+          lines: [
+            ["context", "@@ ProgressGuard.observe() · после ответа инструмента"],
+            ["added", "+ call_key = json.dumps([tool, arguments], ensure_ascii=False, sort_keys=True)"],
+            ["added", "+ result_key = json.dumps(result, ensure_ascii=False, sort_keys=True, default=str)"],
+            ["added", "+ new_sources = sorted(set(source_ids or []) - self.known_sources)"],
+            ["added", "+ same_call = call_key == self.last_call"],
+            ["added", "+ same_result = result_key == self.last_result"],
+            ["added", "+ made_progress = bool(new_sources or state_changed)"],
+            ["added", "+ self.no_progress_streak = 0 if made_progress else self.no_progress_streak + 1"],
+            ["added", "+ elif self.no_progress_streak >= self.no_progress_limit and same_call and same_result:"],
+            ["added", "+     decision = \"partial\""],
+            ["context", "@@ _wiki_unavailable() · сразу после ответа Вики"],
+            ["added", "+ check = guard.observe(\"search_wiki\", {\"query\": \"Комета\"}, wiki_error)"],
+            ["added", "+ stop = check[\"decision\"] == \"partial\""],
+            ["added", "+ if stop:"],
+            ["added", "+     break"]
+          ]
+        };
+        const guide = key === "cycle/wiki_unavailable" ? wikiGuide : repairGuides[key];
+        np.code.hidden = !guide || noProgressRuns.bad?.status !== "completed";
+        if (np.code.hidden) return;
+        np.codeTitle.textContent = guide.title || "Что изменили в коде";
+        np.codeDescription.textContent = `${guide.description || ""}${guide.function ? ` Место: ${guide.function}().` : ""} Сокращённое сравнение исполняемых веток, не история коммитов.`;
+        np.source.href = `https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/${guide.path}`;
         np.codeLines.replaceChildren();
-        const lines = [
-          ["context", "@@ ProgressGuard.observe() · сравнение с прошлым шагом"],
-          ["added", "+ call_key = json.dumps([tool, arguments], ensure_ascii=False, sort_keys=True)"],
-          ["added", "+ result_key = json.dumps(result, ensure_ascii=False, sort_keys=True, default=str)"],
-          ["added", "+ new_sources = sorted(set(source_ids or []) - self.known_sources)"],
-          ["added", "+ same_call = call_key == self.last_call"],
-          ["added", "+ same_result = result_key == self.last_result"],
-          ["added", "+ made_progress = bool(new_sources or state_changed)"],
-          ["added", "+ self.no_progress_streak = 0 if made_progress else self.no_progress_streak + 1"],
-          ["added", "+ elif self.no_progress_streak >= self.no_progress_limit and same_call and same_result:"],
-          ["added", "+     decision = \"partial\""],
-          ["context", "@@ _wiki_unavailable() · сразу после ответа Вики"],
-          ["added", "+ check = guard.observe(\"search_wiki\", {\"query\": \"Комета\"}, wiki_error)"],
-          ["added", "+ stop = check[\"decision\"] == \"partial\""],
-          ["added", "+ if stop:"],
-          ["added", "+     break"]
-        ];
-        lines.forEach(([kind, line]) => np.codeLines.append(element("span", kind, line)));
+        (guide.lines || []).forEach(([kind, line]) => np.codeLines.append(element("span", kind, line)));
+        const wikiEvidence = key === "cycle/wiki_unavailable" && noProgressRuns.good?.status === "completed" ? [
+          {label: "Таймауты Вики", bad: noProgressRuns.bad.trace.filter(item => item.kind === "tool_error" && item.data?.name === "search_wiki").length, good: noProgressRuns.good.trace.filter(item => item.kind === "tool_error" && item.data?.name === "search_wiki").length, source: "трейс инструмента"},
+          {label: "Остановка по проверке прогресса", bad: "нет", good: noProgressRuns.good.trace.some(item => item.kind === "progress_guard" && item.data?.decision === "partial") ? "да" : "нет", source: "трейс харнесса"}
+        ] : null;
+        const evidence = wikiEvidence || pairEvidence;
+        np.repairEvidence.hidden = !Array.isArray(evidence) || !evidence.length;
+        np.repairEvidence.replaceChildren();
+        if (Array.isArray(evidence)) evidence.forEach(row => {
+          const card = element("article", "");
+          const values = element("div", "values");
+          values.append(element("span", "bad", `До: ${text(row.bad)}`), element("span", "good", `После: ${text(row.good)}`));
+          card.append(element("strong", "", row.label), values, element("small", "", `Источник: ${row.source || "трейс прогона"}`));
+          np.repairEvidence.append(card);
+        });
+        np.codeCaveat.hidden = !guide.caveat;
+        np.codeCaveat.textContent = guide.caveat || "";
       }
       function summarizePairEvent(event) {
         const data = event.data || {};
@@ -1032,8 +1074,9 @@
           : check && check.enabled !== false
           ? `Новые источники: ${check.new_source_ids?.length ? check.new_source_ids.join(", ") : "нет"}\nТот же вызов: ${check.same_call ? "да" : "нет"}\nДифф ответа с прошлым шагом: ${check.same_result ? "нет" : "есть"}\nШагов без прогресса подряд: ${check.no_progress_streak ?? 0}\nРешение: ${check.decision === "partial" ? "остановить повторы, выдать частичный ответ" : "продолжить"}`
           : `Проверки сравнения нет. ${data.progress_summary || "Цикл не сравнивает этот результат с предыдущим."}\nСледующий шаг: ${data.next_step || "не записан"}`;
+        const modelTextHighlights = ["wiki_unavailable", "catalog_pressure", "large_response", "semantic_paraphrase"].includes(config.scenario);
         np.proof.textContent = exchange.response_id
-          ? `Реальный ответ OpenAI API: ${exchange.response_id}. Подсвечены только слова из ответа модели. Вызов инструмента в контролируемом опыте задаёт стенд; решение принимает харнесс.`
+          ? `Реальный ответ OpenAI API: ${exchange.response_id}. ${modelTextHighlights ? "Цветом отмечены слова из ответа модели; " : "Ответ модели показан дословно без оценочной подсветки; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
           : exchange.mode === "not_called" ? "На этом шаге проверка остановила вызов до OpenAI API. Ответа модели здесь нет."
           : item ? "Шаг записан. Если ответ модели ещё не появился, вызов OpenAI API продолжается." : "Вызовы инструментов в контролируемом опыте задаёт стенд; ответы модели получаем через OpenAI API.";
         np.final.hidden = !run || run.status === "running";
@@ -1050,12 +1093,33 @@
           localStorage.setItem("agent360:pairedRuns", JSON.stringify(saved));
         } catch (_) {}
       }
+      async function loadPairEvidence(key = activePairKey) {
+        if (!key || key === "cycle/wiki_unavailable") return;
+        if (noProgressRuns.bad?.status !== "completed" || noProgressRuns.good?.status !== "completed") return;
+        const badId = runId(noProgressRuns.bad);
+        const goodId = runId(noProgressRuns.good);
+        const ids = `${key}:${badId}:${goodId}`;
+        if (!badId || !goodId || pairEvidenceIds === ids) return;
+        pairEvidenceIds = ids;
+        pairEvidence = null;
+        try {
+          const result = await request("/api/repair-evidence", "POST", { key, bad_id: badId, good_id: goodId });
+          if (key !== activePairKey || ids !== pairEvidenceIds) return;
+          pairEvidence = result.evidence;
+          renderNoProgress();
+        } catch (error) {
+          if (key !== activePairKey || ids !== pairEvidenceIds) return;
+          pairEvidenceIds = "";
+          console.warn("Не удалось получить сравнение прогонов:", error);
+        }
+      }
       async function refreshNoProgress(variant, id, key = activePairKey) {
         try {
           const run = await request(`/api/runs/${encodeURIComponent(id)}`);
           if (key !== activePairKey) return;
           noProgressRuns[variant] = run;
           renderNoProgress();
+          if (run.status === "completed") loadPairEvidence(key);
           if (run.status === "running") {
             noProgressPolling[variant] = setTimeout(() => refreshNoProgress(variant, id, key), 1200);
           }
@@ -1086,6 +1150,7 @@
         if (key !== activePairKey) return;
         noProgressView = noProgressRuns.good ? "good" : "bad";
         renderNoProgress();
+        loadPairEvidence(key);
       }
       async function startNoProgress(variant) {
         const config = pairedConfig();
@@ -1098,6 +1163,8 @@
           noProgressStep.good = 0;
           savePairRuns(config.key);
         }
+        pairEvidence = null;
+        pairEvidenceIds = "";
         noProgressView = variant;
         noProgressStep[variant] = 0;
         noProgressRuns[variant] = { status: "running", trace: [] };
@@ -1743,6 +1810,7 @@
           }
           let architecture;
           try { architecture = await request("/api/architecture"); } catch (_) { architecture = null; }
+          try { repairGuides = await request("/api/repair-guides"); } catch (_) { repairGuides = {}; }
           architectureStages = Array.isArray(architecture?.stages) && architecture.stages.length ? architecture.stages : fallbackStages;
           try { basketSpec = await request("/api/eval/basket"); } catch (_) { basketSpec = null; }
           selectStage(architecture?.default_stage || "cycle", true);

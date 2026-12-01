@@ -72,6 +72,10 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     })
                 elif path == "/api/architecture":
                     self._json(200, architecture_catalog())
+                elif path == "/api/repair-guides":
+                    from .repair_guides import repair_guides
+
+                    self._json(200, repair_guides())
                 elif path == "/api/eval/basket":
                     from .architecture_eval import basket_spec
 
@@ -136,6 +140,22 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     self._json(200, run_comparison(
                         provider=str(body.get("provider", "scripted")),
                     ))
+                elif path == "/api/repair-evidence":
+                    from .repair_guides import repair_evidence, repair_guides
+
+                    key = str(body.get("key", ""))
+                    if key not in repair_guides():
+                        raise ValueError("Неизвестный сценарий исправления")
+                    bad_id, good_id = str(body.get("bad_id", "")), str(body.get("good_id", ""))
+                    bad, good = runtime.get_run(bad_id), runtime.get_run(good_id)
+                    stage, scenario = key.split("/", 1)
+                    if (bad["stage"], bad["scenario"]) != (stage, f"{scenario}_bad"):
+                        raise ValueError("Ошибочный запуск не относится к выбранному сценарию")
+                    if (good["stage"], good["scenario"]) != (stage, scenario):
+                        raise ValueError("Исправленный запуск не относится к выбранному сценарию")
+                    if bad["status"] != "completed" or good["status"] != "completed":
+                        raise ValueError("Оба запуска должны завершиться")
+                    self._json(200, {"evidence": repair_evidence(key, bad["trace"], good["trace"])})
                 else:
                     self._json(404, {"error": "Маршрут не найден"})
             except Exception as error:
