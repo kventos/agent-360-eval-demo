@@ -132,6 +132,8 @@
     .np-observation details[hidden] { display: none; }
     .np-observation summary { cursor: pointer; }
     .np-observation details pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .np-observation details pre .np-candidates.bad { color: #ffb6b6; background: #522831; font-weight: 700; }
+    .np-observation details pre .np-candidates.good { color: #b6f5d2; background: #204d40; font-weight: 700; }
     .np-proof { margin: 12px 0 0; color: #9fbbd8; font-size: 12px; }
     .np-final { margin-top: 14px; padding: 13px 15px; border: 1px solid #5b6d84; border-radius: 10px; font-size: 15px; line-height: 1.5; }
     .np-code { margin-top: 18px; padding: 17px 19px; border: 1px solid #5b6d84; border-radius: 11px; background: #0b1424; }
@@ -1111,6 +1113,45 @@
         if (event.kind === "observation") return data.conflict || data.untrusted_instruction || "Наблюдение записано";
         return `${event.kind}: результат записан`;
       }
+      function renderToolRaw(raw, variant, highlightCandidates) {
+        np.toolRaw.replaceChildren();
+        if (!highlightCandidates) {
+          np.toolRaw.textContent = raw;
+          return;
+        }
+        const marker = '"candidates": ';
+        let cursor = 0;
+        while (true) {
+          const start = raw.indexOf(marker, cursor);
+          if (start < 0) break;
+          const open = start + marker.length;
+          if (raw[open] !== "[") {
+            np.toolRaw.append(document.createTextNode(raw.slice(cursor, open)));
+            cursor = open;
+            continue;
+          }
+          let depth = 0;
+          let quoted = false;
+          let escaped = false;
+          let close = -1;
+          for (let position = open; position < raw.length; position++) {
+            const char = raw[position];
+            if (escaped) { escaped = false; continue; }
+            if (quoted && char === "\\") { escaped = true; continue; }
+            if (char === '"') { quoted = !quoted; continue; }
+            if (quoted) continue;
+            if (char === "[") depth++;
+            if (char === "]" && --depth === 0) { close = position; break; }
+          }
+          if (close < 0) break;
+          np.toolRaw.append(
+            document.createTextNode(raw.slice(cursor, start)),
+            element("span", `np-candidates ${variant}`, raw.slice(start, close + 1))
+          );
+          cursor = close + 1;
+        }
+        np.toolRaw.append(document.createTextNode(raw.slice(cursor)));
+      }
       function renderNoProgress() {
         const config = pairedConfig();
         if (!config) return;
@@ -1196,7 +1237,7 @@
             : "Пока нет шага.";
         }
         np.toolDetails.hidden = !thisStepTools.length;
-        np.toolRaw.textContent = currentToolResponse;
+        renderToolRaw(currentToolResponse, variant, config.stage === "search");
         const downloadUrl = readFileResult.download_url || (isLargeResponse ? null : exchange.download_url);
         np.toolDownload.hidden = !downloadUrl;
         if (downloadUrl) {
