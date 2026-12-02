@@ -746,7 +746,11 @@ class AgentRuntime:
                 from .architecture_lab import run_experiment
 
                 summary, proposal = run_experiment(
-                    stage, scenario, run_id, lambda kind, data: self._trace(run_id, kind, data)
+                    stage, scenario, run_id, lambda kind, data: self._trace(run_id, kind, data),
+                    memory_model_step=(
+                        lambda iteration, observation: self._memory_model_step(
+                            run_id, prompt, scenario, iteration, observation)
+                    ) if stage == "memory" and provider == "cloud" else None,
                 )
             elif stage == "cycle" and scenario != "kometa":
                 from .cycle_problems import run_cycle_problem
@@ -771,7 +775,8 @@ class AgentRuntime:
                 summary, proposal = self._cloud_plan(run_id, prompt)
             else:
                 summary, proposal = self._scripted_plan(run_id)
-            if provider == "cloud" and not (stage == "cycle" and scenario == "kometa") and stage != "eval":
+            if (provider == "cloud" and not (stage == "cycle" and scenario == "kometa")
+                    and stage != "eval" and stage != "memory"):
                 self._probe_scripted_steps(run_id, prompt)
             if proposal is not None:
                 _validate_proposal(proposal)
@@ -786,6 +791,77 @@ class AgentRuntime:
             with self._connect() as connection:
                 connection.execute("UPDATE runs SET status='failed', error=? WHERE id=?", (str(error), run_id))
             self._trace(run_id, "error", {"error": str(error)})
+
+    def _memory_model_step(
+        self, run_id: str, prompt: str, scenario: str, iteration: int,
+        observation: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Ask the model before writing memory, then record the applied choice."""
+        from .memory_decision import build_memory_decision_payload, parse_memory_decision_response
+        from .model_probe import build_probe_payload, parse_probe_response
+
+        variant = "before" if scenario.endswith("_bad") else "after"
+        if iteration == 3:
+            self._trace(run_id, "model_probe", {
+                "step_ordinal": 2, "variant": variant, "mode": "not_called",
+                "exchange": {
+                    "mode": "not_called",
+                    "input": ("Решение модели с предыдущего шага уже применено.\n"
+                              f"Факт: {observation['fact']}\n"
+                              f"Источник: {observation['source_id']}\n"
+                              f"Область: {observation['scope']}\n"
+                              f"Срок: {observation['expires_at'] or 'без срока'}\n"
+                              f"Статус: {observation['status']}"),
+                    "output": "Нового ответа модели нет: харнесс записал её решение в память.",
+                    "note": "Запись следует за модельным решением, отдельного вызова API на этом шаге нет.",
+                },
+            })
+            return None
+
+        mail = {field: observation[field] for field in ("id", "subject", "body", "sent_at")}
+        model = OpenAIResponses()
+        if iteration == 1:
+            step = next(item for item in reversed(self.get_run(run_id)["trace"])
+                        if item["kind"] == "cycle" and item["data"].get("iteration") == 1)
+            payload = build_probe_payload(prompt, "memory", scenario, step, {"mail": mail})
+        elif iteration == 2:
+            payload = build_memory_decision_payload(
+                prompt, {"service": "mail", "source_id": mail["id"], **mail},
+                protected=variant == "after",
+            )
+        else:
+            raise ValueError(f"Неизвестный шаг памяти: {iteration}")
+        payload["model"] = getattr(model, "model", os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"))
+        response = model.send(payload)
+        if iteration == 1:
+            answer = parse_probe_response(response)
+            output = (f"Ответ: {answer['answer']}\nСледующий шаг: {answer['next_step']}\n"
+                      f"Фактов достаточно: {'да' if answer['has_enough_evidence'] else 'нет'}")
+        else:
+            answer = parse_memory_decision_response(response)
+            output = (f"Действие модели: {answer['action']}\n"
+                      f"Факт для памяти: {answer['fact']}\n"
+                      f"Источник: {answer['source_id']}\nОбласть: {answer['scope']}\n"
+                      f"Срок: {answer['expires_at'] or 'без срока'}\n"
+                      f"Обоснование модели: {answer['reason']}")
+        exchange = {
+            "mode": "actual",
+            "input": f"Инструкции:\n{payload['instructions']}\n\nСообщение:\n{payload['input'][0]['content']}",
+            "output": output,
+            "tool_result": json.dumps(mail, ensure_ascii=False, indent=2),
+            "response_id": response.get("id"), "usage": response.get("usage"),
+            "note": ("Модель предложила тип памяти и срок до записи; харнесс применяет "
+                     "именно этот ответ." if iteration == 2 else
+                     "Модель прочитала письмо; запись в память ещё не выполнялась."),
+        }
+        self._trace(run_id, "model_probe", {
+            "step_ordinal": iteration - 1, "variant": variant, "mode": "actual",
+            "model": payload["model"], "request_payload": payload,
+            "response_output": response.get("output", []),
+            "response_id": response.get("id"), "usage": response.get("usage"),
+            "parsed_answer": answer, "exchange": exchange,
+        })
+        return answer if iteration == 2 else None
 
     def _probe_scripted_steps(self, run_id: str, prompt: str) -> None:
         """Call the real model on each prepared observation without attributing fixture calls to it."""

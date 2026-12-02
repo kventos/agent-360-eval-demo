@@ -513,14 +513,15 @@ def run_architecture_basket(provider: str = "scripted") -> dict[str, Any]:
                 )
                 for event in case["trace"]
             )
-            explicitly_skipped = (
-                item["id"] == "cycle/catalog_pressure"
-                and any(probe.get("mode") == "not_called" for probe in recorded)
+            explicitly_skipped = sum(
+                probe.get("mode") == "not_called"
+                and bool(probe.get("exchange", {}).get("note"))
+                for probe in recorded
             )
-            case["checks"]["Каждый шаг имеет реальный ответ модели или явный отказ до вызова"] = (
+            case["checks"]["На каждом шаге есть ответ модели или явное отсутствие вызова"] = (
                 logical_count == len(recorded)
                 and [probe.get("step_ordinal") for probe in recorded] == list(range(logical_count))
-                and len(probes) == logical_count - (1 if explicitly_skipped else 0)
+                and len(probes) == logical_count - explicitly_skipped
                 and all(probe.get("response_id") and probe.get("parsed_answer") for probe in probes)
             )
             if item["id"] == "cycle/large_response":

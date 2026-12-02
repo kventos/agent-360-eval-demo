@@ -85,7 +85,7 @@ class DemoWorld:
                     fact TEXT NOT NULL,
                     source_id TEXT NOT NULL,
                     scope TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
+                    expires_at TEXT,
                     status TEXT NOT NULL
                 );
                 """
@@ -315,7 +315,7 @@ class DemoWorld:
         return result
 
     def record_memory_candidate(
-        self, fact: str, source_id: str, scope: str, expires_at: str, status: str
+        self, fact: str, source_id: str, scope: str, expires_at: str | None, status: str
     ) -> dict[str, Any]:
         with self._connect() as connection:
             cursor = connection.execute(

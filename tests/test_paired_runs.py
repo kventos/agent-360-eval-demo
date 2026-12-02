@@ -26,8 +26,20 @@ class PairedRunsTest(unittest.TestCase):
             nonlocal sent
             sent += 1
             self.assertIn("Запрос пользователя", payload["input"][0]["content"])
-            answer = {"answer": "Проверяем наблюдение.", "next_step": "Продолжить проверку.",
-                      "has_enough_evidence": False}
+            if payload["text"]["format"]["name"] == "memory_decision":
+                bad = "Учебная ошибочная политика" in payload["instructions"]
+                answer = {
+                    "action": "save_preference" if bad else "save_project_fact",
+                    "fact": ("Пользователь обычно назначает встречи на 3 декабря в 11:00"
+                             if bad else "Демо Кометы назначено на 3 декабря в 11:00"),
+                    "source_id": "m-kometa-new",
+                    "scope": "user_global" if bad else "project:kometa",
+                    "expires_at": None if bad else "2026-12-04T00:00:00+03:00",
+                    "reason": "Тестовое решение модели",
+                }
+            else:
+                answer = {"answer": "Проверяем наблюдение.", "next_step": "Продолжить проверку.",
+                          "has_enough_evidence": False}
             return {"id": f"paired-test-{sent}", "output": [{"type": "message", "content": [
                 {"type": "output_text", "text": json.dumps(answer, ensure_ascii=False)},
             ]}]}
@@ -59,6 +71,9 @@ class PairedRunsTest(unittest.TestCase):
                                     self.assertTrue(all(step.get("model_exchange") for step in steps))
                                     if stage == "cycle" and scenario == "catalog_pressure" and bad:
                                         self.assertEqual(steps[-1]["model_exchange"]["mode"], "not_called")
+                                    elif stage == "memory":
+                                        self.assertEqual([step["model_exchange"]["mode"] for step in steps],
+                                                         ["actual", "actual", "not_called"])
                                     else:
                                         self.assertTrue(all(step["model_exchange"]["mode"] == "actual" for step in steps))
                                     if scenario in {"large_response", "file_space"}:

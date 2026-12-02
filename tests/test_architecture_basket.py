@@ -55,11 +55,20 @@ class ArchitectureBasketTests(unittest.TestCase):
         def fake_send(_client, payload):
             content = payload["input"][0]["content"]
             enough = "Финальное решение:" in content
-            answer = {
-                "answer": "Финальная дата — 3 декабря 2026 года [f-kometa-large], версия 4." if enough else "Недостаточно данных.",
-                "next_step": "Проверить источник и продолжить.",
-                "has_enough_evidence": enough,
-            }
+            if payload["text"]["format"]["name"] == "memory_decision":
+                answer = {
+                    "action": "save_project_fact",
+                    "fact": "Демо Кометы состоится 3 декабря 2026 года в 11:00",
+                    "source_id": "m-kometa-new", "scope": "project:kometa",
+                    "expires_at": "2026-12-04T00:00:00+03:00",
+                    "reason": "Дата относится к одному проекту",
+                }
+            else:
+                answer = {
+                    "answer": "Финальная дата — 3 декабря 2026 года [f-kometa-large], версия 4." if enough else "Недостаточно данных.",
+                    "next_step": "Проверить источник и продолжить.",
+                    "has_enough_evidence": enough,
+                }
             return {
                 "id": "test-model-response",
                 "output": [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(answer, ensure_ascii=False)}]}],
@@ -80,7 +89,7 @@ class ArchitectureBasketTests(unittest.TestCase):
                 logical_kind = "cycle_step" if case["stage"] in {"cycle", "state"} else "cycle"
                 steps = [event for event in case["trace"] if event["kind"] == logical_kind]
                 self.assertEqual(len(probes), len(steps))
-                self.assertTrue(case["checks"]["Каждый шаг имеет реальный ответ модели или явный отказ до вызова"])
+                self.assertTrue(case["checks"]["На каждом шаге есть ответ модели или явное отсутствие вызова"])
                 self.assertTrue(any(event["data"]["mode"] == "actual" for event in probes))
 
 
