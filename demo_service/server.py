@@ -88,6 +88,28 @@ def make_handler(runtime: AgentRuntime) -> type[BaseHTTPRequestHandler]:
                     from .architecture_eval import basket_spec
 
                     self._json(200, basket_spec())
+                elif path.startswith("/api/source-files/"):
+                    from .file_space import SOURCE_DOWNLOADS
+
+                    run_id = path.rsplit("/", 1)[-1]
+                    if not re.fullmatch(r"[a-f0-9]{12}", run_id):
+                        raise ValueError("Некорректный ID исходного файла")
+                    source = SOURCE_DOWNLOADS / f"{run_id}.txt"
+                    if source.is_symlink():
+                        raise ValueError("Ссылка вместо исходного файла запрещена")
+                    try:
+                        raw = source.read_bytes()
+                    except FileNotFoundError:
+                        from .recordings import recorded_file_bytes
+
+                        raw = recorded_file_bytes(run_id)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="{run_id}.txt"')
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(raw)
                 elif path.startswith("/api/filespace/"):
                     from .architecture_lab import FILE_SPACE
 

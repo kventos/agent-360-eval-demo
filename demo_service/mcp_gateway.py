@@ -10,6 +10,10 @@ its approval gate.
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
+import re
+from pathlib import Path
 from typing import Any
 
 from mcp import Client
@@ -17,6 +21,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .world import DemoWorld
+from .file_space import save_demo_file
 
 
 AMBIGUOUS_COMMIT = "AMBIGUOUS_COMMIT"
@@ -38,9 +43,18 @@ class AmbiguousToolOutcome(MCPToolError):
 class MCPGateway:
     """Expose selected DemoWorld operations as typed MCP tools."""
 
-    def __init__(self, world: DemoWorld, *, allow_writes: bool = False) -> None:
+    def __init__(
+        self,
+        world: DemoWorld,
+        *,
+        allow_writes: bool = False,
+        source_download_store: Path | None = None,
+        source_download_token: str | None = None,
+    ) -> None:
         self.world = world
         self.allow_writes = allow_writes
+        self.source_download_store = source_download_store
+        self.source_download_token = source_download_token
         self.server = MCPServer(
             "Synthetic 360 services",
             description=(
@@ -68,13 +82,42 @@ class MCPGateway:
             return world.search_files(query)
 
         @server.tool(
-            description="Read one file by its ID after finding it in search results."
+            description=(
+                "Read one file by ID. Choose delivery=text for inline content, "
+                "base64 for encoded inline content, or download_url for a link "
+                "to the full file."
+            )
         )
-        def read_file(file_id: str) -> dict[str, Any]:
+        def read_file(file_id: str, delivery: str = "text") -> dict[str, Any]:
             try:
-                return world.read_file(file_id)
+                file = world.read_file(file_id)
             except KeyError as error:
                 raise ToolError(str(error)) from error
+            if delivery == "text":
+                return file
+            if delivery not in {"base64", "download_url"}:
+                raise ToolError(f"Unknown file delivery mode: {delivery}")
+
+            raw = file["content"].encode("utf-8")
+            result = {
+                "id": file["id"],
+                "title": file["title"],
+                "updated_at": file["updated_at"],
+                "content_bytes": len(raw),
+                "sha256": hashlib.sha256(raw).hexdigest(),
+            }
+            if delivery == "base64":
+                return {
+                    **result,
+                    "encoding": "base64",
+                    "content_base64": base64.b64encode(raw).decode("ascii"),
+                }
+
+            store, token = self.source_download_store, self.source_download_token
+            if store is None or token is None or not re.fullmatch(r"[a-f0-9]{12}", token):
+                raise ToolError("Download link is unavailable for this run")
+            save_demo_file(store, token, file["content"])
+            return {**result, "download_url": f"/api/source-files/{token}"}
 
         @server.tool(
             description="Search the current user's project wiki. Returns source versions and update times."

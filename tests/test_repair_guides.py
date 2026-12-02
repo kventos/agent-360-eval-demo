@@ -4,6 +4,7 @@ import ast
 import json
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 from demo_service.architecture_lab import authorize_mail_send, run_experiment
@@ -48,20 +49,26 @@ class RepairGuidesTest(unittest.TestCase):
                     traces = {}
                     for variant, name in (("bad", scenario + "_bad"), ("good", scenario)):
                         trace = []
+                        run_id = uuid.uuid4().hex[:12]
                         if stage == "cycle":
-                            run_cycle_problem(name, f"repair-test-{scenario}-{variant}",
+                            run_cycle_problem(name, run_id,
                                               lambda kind, data: trace.append({"kind": kind, "data": data}))
                         else:
-                            run_experiment(stage, name, f"repair-test-{scenario}-{variant}",
+                            run_experiment(stage, name, run_id,
                                            lambda kind, data: trace.append({"kind": kind, "data": data}))
                         traces[variant] = trace
                         if scenario in {"large_response", "file_space"}:
                             saved.append(
                                 Path(__file__).resolve().parents[1] / "demo_service/data/file-space"
-                                / f"repair-test-{scenario}-{variant}.txt"
+                                / f"{run_id}.txt"
+                            )
+                        if scenario == "large_response":
+                            saved.append(
+                                Path(__file__).resolve().parents[1] / "demo_service/data/source-downloads"
+                                / f"{run_id}.txt"
                             )
                     evidence = repair_evidence(key, traces["bad"], traces["good"])
-                    self.assertEqual(len(evidence), 3 if key == "search/stale_private" else 2)
+                    self.assertEqual(len(evidence), 3 if key in {"search/stale_private", "cycle/large_response"} else 2)
                     for signal in evidence:
                         self.assertTrue(signal["label"] and signal["source"])
                         self.assertIsNotNone(signal["bad"])

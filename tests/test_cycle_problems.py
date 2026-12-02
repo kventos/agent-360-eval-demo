@@ -38,7 +38,9 @@ class CycleProblemTest(unittest.TestCase):
     def run_direct(self, scenario: str) -> dict:
         with tempfile.TemporaryDirectory(prefix="cycle-variant-") as directory:
             trace = []
-            with patch("demo_service.cycle_problems.FILE_SPACE", Path(directory) / "filespace"):
+            with patch("demo_service.cycle_problems.FILE_SPACE", Path(directory) / "filespace"), patch(
+                "demo_service.cycle_problems.SOURCE_DOWNLOADS", Path(directory) / "source-downloads"
+            ):
                 summary = run_cycle_problem(
                     scenario, uuid.uuid4().hex[:12],
                     lambda kind, data: trace.append({"kind": kind, "data": data}),
@@ -168,7 +170,7 @@ class CycleProblemTest(unittest.TestCase):
         bad_steps = events(bad, "cycle_step")
         fixed_steps = events(fixed, "cycle_step")
         self.assertEqual(len(bad_steps), 2)
-        self.assertEqual(len(fixed_steps), 3)
+        self.assertEqual(len(fixed_steps), 4)
         self.assertTrue(all(step["variant"] == "before" for step in bad_steps))
         self.assertTrue(all(step["variant"] == "after" for step in fixed_steps))
         self.assertEqual(bad_steps[0]["title"], fixed_steps[0]["title"])
@@ -176,6 +178,14 @@ class CycleProblemTest(unittest.TestCase):
         self.assertNotIn("Финальное решение:", bad_steps[-1]["model_context"])
         self.assertEqual(fixed_steps[-1]["model_context_mode"], "targeted_excerpt")
         self.assertIn("Финальное решение:", fixed_steps[-1]["model_context"])
+        bad_file = next(item["result"] for item in events(bad, "tool") if item["name"] == "read_file")
+        good_file = next(item["result"] for item in events(fixed, "tool") if item["name"] == "read_file")
+        self.assertEqual(bad_file["encoding"], "base64")
+        self.assertTrue(bad_file["content_base64"])
+        self.assertNotIn("download_url", bad_file)
+        self.assertIn("/api/source-files/", good_file["download_url"])
+        self.assertNotIn("content_base64", good_file)
+        self.assertTrue(any(item["name"] == "download_file" for item in events(fixed, "tool")))
         self.assertEqual({item["variant"] for item in events(fixed, "context_assembly")},
                          {"before", "after"})
 

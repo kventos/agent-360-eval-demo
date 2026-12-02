@@ -85,12 +85,17 @@ def build_probe_payload(
     if file_fragment_step:
         if override_context is None:
             raise ValueError("large_response requires the exact model context")
+        is_base64_cut = _step_data(step).get("model_context_mode") == "naive_cut"
+        fragment_label = (
+            "Обрезанный ответ инструмента (base64, без декодирования)"
+            if is_base64_cut else "Фрагмент файла после скачивания"
+        )
         content = (
             f"Запрос пользователя:\n{prompt}\n\n"
-            "Ответь только по переданному фрагменту. Если окончательного решения "
-            "в нём нет, скажи, что дату определить нельзя. Если решение есть, "
-            "укажи источник [id] и версию из фрагмента.\n\n"
-            f"Переданный фрагмент файла:\n{override_context}"
+            "Ответь только по переданным данным. Если читаемого окончательного решения "
+            "в них нет, скажи, что дату определить нельзя. Если решение есть, "
+            "укажи источник [id], ссылку и версию из фрагмента.\n\n"
+            f"{fragment_label}:\n{override_context}"
         )
     else:
         observation = prior_result if override_context is None else override_context

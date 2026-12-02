@@ -135,25 +135,28 @@ class ModelProbeTest(unittest.TestCase):
                 )
             try:
                 self.assertEqual(run["status"], "completed", run.get("error"))
-                self.assertEqual(len(sent_contexts), 3)
+                self.assertEqual(len(sent_contexts), 4)
                 self.assertNotIn("3 декабря", sent_contexts[0])
                 self.assertNotIn("3 декабря", sent_contexts[1])
-                self.assertIn("3 декабря", sent_contexts[2])
+                self.assertNotIn("3 декабря", sent_contexts[2])
+                self.assertIn("3 декабря", sent_contexts[3])
                 probes = [item["data"] for item in run["trace"] if item["kind"] == "model_probe"]
-                self.assertEqual([item["response_id"] for item in probes], ["test-response-1", "test-response-2", "test-response-3"])
-                self.assertEqual([item["parsed_answer"]["has_enough_evidence"] for item in probes], [False, False, True])
+                self.assertEqual([item["response_id"] for item in probes], ["test-response-1", "test-response-2", "test-response-3", "test-response-4"])
+                self.assertEqual([item["parsed_answer"]["has_enough_evidence"] for item in probes], [False, False, False, True])
                 steps = [item["data"] for item in run["trace"] if item["kind"] == "cycle_step"]
-                self.assertEqual([step["model_exchange"]["mode"] for step in steps], ["actual", "actual", "actual"])
+                self.assertEqual([step["model_exchange"]["mode"] for step in steps], ["actual"] * 4)
                 file_path = Path(__file__).resolve().parents[1] / "demo_service/data/file-space" / f"{run['id']}.txt"
                 self.assertTrue(file_path.exists())
                 self.assertEqual(
-                    probes[2]["file_snapshot"]["sha256"],
+                    probes[3]["file_snapshot"]["sha256"],
                     hashlib.sha256(file_path.read_bytes()).hexdigest(),
                 )
-                self.assertGreater(probes[2]["file_snapshot"]["final_decision_offset"], 1200)
+                self.assertGreater(probes[3]["file_snapshot"]["final_decision_offset"], 1200)
             finally:
                 file_path = Path(__file__).resolve().parents[1] / "demo_service/data/file-space" / f"{run['id']}.txt"
                 file_path.unlink(missing_ok=True)
+                source_path = Path(__file__).resolve().parents[1] / "demo_service/data/source-downloads" / f"{run['id']}.txt"
+                source_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

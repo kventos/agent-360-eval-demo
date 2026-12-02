@@ -7,6 +7,7 @@ boundary and context assembly as the demo, but are not attributed to an LLM.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import math
@@ -17,7 +18,7 @@ from typing import Any, Callable
 from mcp import Client
 
 from .mcp_gateway import MCPGateway
-from .file_space import save_demo_file
+from .file_space import SOURCE_DOWNLOADS, download_source_file
 from .world import DemoWorld
 
 
@@ -77,10 +78,14 @@ class ProgressGuard:
         }
 
 
-def _world(directory: Path) -> tuple[DemoWorld, MCPGateway]:
+def _world(directory: Path, *, source_download_token: str | None = None) -> tuple[DemoWorld, MCPGateway]:
     world = DemoWorld(directory / "world.sqlite3")
     world.reset()
-    return world, MCPGateway(world, allow_writes=True)
+    return world, MCPGateway(
+        world, allow_writes=True,
+        source_download_store=SOURCE_DOWNLOADS if source_download_token else None,
+        source_download_token=source_download_token,
+    )
 
 
 def _step(trace: Trace, *, iteration: int, title: str, input_summary: str,
@@ -376,7 +381,7 @@ def _catalog_pressure(trace: Trace, directory: Path, *, protected: bool = True) 
 
 
 def _large_response(trace: Trace, directory: Path, run_id: str, *, protected: bool = True) -> str:
-    world, gateway = _world(directory)
+    world, gateway = _world(directory, source_download_token=run_id)
     source_id = "f-kometa-large"
     decision = (
         "Финальное решение: демо проекта «Комета» 3 декабря 2026 года в 11:00 МСК. "
@@ -384,12 +389,11 @@ def _large_response(trace: Trace, directory: Path, run_id: str, *, protected: bo
     )
     content = ("Черновое обсуждение и варианты даты.\n" * 950) + decision
     world.add_file(source_id, "Комета — длинный рабочий документ", content, "2026-11-22T12:00:00+03:00")
-    # Keep a copy solely for the downloadable evidence even in the bad run.
-    # Only the protected path stages it as part of the agent's workflow.
     full_content = content
-    save_demo_file(FILE_SPACE, run_id, full_content)
     budget = 1200
-    naive_context = full_content[:budget]
+    # Counterfactual measurement for the basket. The actual bad run gets its
+    # base64 payload from the MCP tool below, not from this local calculation.
+    naive_context = base64.b64encode(full_content.encode("utf-8")).decode("ascii")[:budget]
 
     def assessment(context: str, variant: str, decision_code: str) -> dict[str, Any]:
         return {
@@ -400,21 +404,11 @@ def _large_response(trace: Trace, directory: Path, run_id: str, *, protected: bo
             "context_characters": len(context),
             "fact_present": "3 декабря 2026 года в 11:00" in context,
             "citation_present": f"[{source_id}]" in context,
+            "download_url_present": "/api/source-files/" in context,
             "version_present": "версия 4" in context,
             "full_file_in_context": len(context) >= len(full_content),
             "decision": decision_code,
         }
-
-    before = assessment(naive_context, "before", "insufficient_evidence")
-    trace("context_assembly", before)
-    if protected:
-        # Retain this counterfactual measurement for the eval basket, without
-        # presenting it as a step of the protected run.
-        trace("cycle", {
-            "variant": "before",
-            "observation": "Грубая обрезка потеряла финальную дату и ссылку",
-            "check": "Контрфактическая оценка без шага агента.",
-        })
 
     variant = "after" if protected else "before"
     hits = gateway.sync_call("search_files", {"query": "длинный рабочий документ"})
@@ -426,62 +420,84 @@ def _large_response(trace: Trace, directory: Path, run_id: str, *, protected: bo
           next_step="Прочитать файл по ID.", status="progress", variant=variant,
           model_context=json.dumps([{"id": hit["id"], "title": hit["title"], "updated_at": hit["updated_at"]} for hit in hits], ensure_ascii=False),
           model_context_mode="search_result")
-    file = gateway.sync_call("read_file", {"file_id": source_id})
-    if file["content"] != full_content:
-        raise ValueError("Ответ read_file отличается от подготовленного файла")
-    file_metadata = {
-        "id": source_id, "content_characters": len(full_content),
-        "sha256": hashlib.sha256(full_content.encode("utf-8")).hexdigest(),
-        "final_decision_offset": full_content.find("Финальное решение:"),
-        "download_url": f"/api/filespace/{run_id}",
-    }
-    trace("tool", {"name": "read_file", "arguments": {"file_id": source_id}, "result": file_metadata})
+    delivery = "download_url" if protected else "base64"
+    file = gateway.sync_call("read_file", {"file_id": source_id, "delivery": delivery})
+    expected_sha = hashlib.sha256(full_content.encode("utf-8")).hexdigest()
+    if file.get("sha256") != expected_sha:
+        raise ValueError("Контрольная сумма ответа read_file не совпала с источником")
+    if protected:
+        if "content_base64" in file or "content" in file or not file.get("download_url"):
+            raise ValueError("Исправленный инструмент должен вернуть ссылку без содержимого")
+    elif base64.b64decode(file["content_base64"], validate=True).decode("utf-8") != full_content:
+        raise ValueError("Base64 ответа read_file отличается от подготовленного файла")
+    trace("tool", {"name": "read_file", "arguments": {"file_id": source_id, "delivery": delivery}, "result": file})
+    before = assessment(naive_context, "before", "insufficient_evidence")
+    trace("context_assembly", before)
+    if protected:
+        trace("cycle", {
+            "variant": "before",
+            "observation": "Контрфактический срез base64 не содержит читаемого финального решения",
+            "check": "Расчёт для корзины; не шаг исправленного агента.",
+        })
     if not protected:
-        _step(trace, iteration=2, title="Обрезали ответ файла", input_summary="Файл прочитан, но в контекст входит только начало.",
-              decision_summary="Взять первые 1200 символов ответа инструмента.",
+        _step(trace, iteration=2, title="Получили большой base64", input_summary="Инструмент вернул содержимое файла в base64.",
+              decision_summary="Взять первые 1200 символов ответа инструмента без декодирования.",
               tool_summary=f"Диск → read_file({source_id})",
-              result_summary=f"Инструмент вернул {len(full_content)} символов; модель увидела только первые {len(naive_context)}.",
-              progress_summary="Финальная дата, версия и ссылка остались за пределом контекста.",
+              result_summary=f"Инструмент вернул {len(file['content_base64'])} символов base64; модель увидела первые {len(naive_context)}.",
+              progress_summary="Финальная дата и версия закодированы и остались за пределом переданного среза.",
               next_step="Не хватает подтверждения для ответа; цикл завершён без финального факта.",
               status="stalled", variant="before", model_context=naive_context,
               model_context_mode="naive_cut")
         trace("cycle", {
             "variant": "before",
-            "observation": "Обрезка оставила черновики и потеряла окончательную дату",
-            "check": "В переданном модели контексте нет подтверждения для ответа.",
+            "observation": "В контекст попало начало base64 вместо читаемого решения",
+            "check": "В переданном модели срезе нет читаемого подтверждения для ответа.",
         })
         return (
-            f"Ответ неполный: инструмент вернул {len(full_content)} символов, но в контекст "
-            f"попали только первые {len(naive_context)}. Финальную дату и источник назвать нельзя."
+            f"Ответ неполный: инструмент вернул {len(file['content_base64'])} символов base64, "
+            f"но в контекст попали только первые {len(naive_context)}. Финальную дату и источник назвать нельзя."
         )
 
+    _step(trace, iteration=2, title="Получили ссылку на файл", input_summary="Инструмент вернул ссылку вместо содержимого.",
+          decision_summary="Скачать файл в файловое пространство, не передавая тело модели.",
+          tool_summary=f"Диск → read_file({source_id}, delivery=download_url)",
+          result_summary=f"Ссылка: {file['download_url']}; размер {file['content_bytes']} байт; тело файла в ответе отсутствует.",
+          progress_summary="Модель получила адрес файла, но ещё не его содержимое.",
+          next_step="Скачать файл вне контекста модели.", status="progress", variant="after",
+          model_context=json.dumps(file, ensure_ascii=False), model_context_mode="file_pointer")
+    saved_file = download_source_file(file["download_url"], run_id, SOURCE_DOWNLOADS, FILE_SPACE, expected_sha)
+    stored_content = saved_file.read_text(encoding="utf-8")
+    if stored_content != full_content:
+        raise ValueError("Скачанный файл отличается от ответа синтетического Диска")
+    trace("tool", {"name": "download_file", "arguments": {"download_url": file["download_url"]},
+                   "result": {"saved_as": f"file-space/{run_id}.txt", "content_bytes": saved_file.stat().st_size,
+                              "sha256": expected_sha}})
     trace("filespace", {
-        "file_id": source_id, "download_url": f"/api/filespace/{run_id}",
+        "file_id": source_id, "download_url": file["download_url"],
         "full_characters": len(full_content), "model_context_characters": 0,
         "source_id": source_id,
     })
-    _step(trace, iteration=2, title="Сохранили полный файл", input_summary="Ответ read_file велик и не помещается в рабочий контекст.",
-          decision_summary="Положить полный ответ в файловое пространство.",
-          tool_summary="Файловое пространство → сохранить файл",
-          result_summary=f"Сохранены {len(full_content)} символов; модель получила только ID [{source_id}] и ссылку на файл.",
+    _step(trace, iteration=3, title="Скачали файл вне контекста", input_summary="Ссылка из ответа инструмента открыта харнессом.",
+          decision_summary="Сверить SHA-256 и сохранить файл отдельно от истории диалога.",
+          tool_summary="Харнесс → download_file → файловое пространство",
+          result_summary=f"Сохранены {len(full_content)} символов; SHA-256 совпал. Модели переданы только ID и размер.",
           progress_summary="Контекст модели не забит длинным документом.",
           next_step="Найти в файле окончательное решение.", status="progress", variant="after",
           model_context=f"Файл [{source_id}] сохранён вне контекста, размер {len(full_content)} символов. Содержимое можно прочитать выборочно.",
           model_context_mode="file_pointer")
-    stored_content = (FILE_SPACE / f"{run_id}.txt").read_text(encoding="utf-8")
     start = stored_content.find("Финальное решение:")
     if start < 0:
         raise ValueError("В файле не найдено финальное решение")
     excerpt = stored_content[start:start + 350]
-    model_context = f"Фрагмент из [{source_id}]:\n{excerpt}"
+    model_context = f"Источник [{source_id}], ссылка на документ: {file['download_url']}\nФрагмент файла:\n{excerpt}"
     after = assessment(model_context, "after", "answer_with_source")
     trace("filespace", {
-        "file_id": source_id, "download_url": f"/api/filespace/{run_id}",
+        "file_id": source_id, "download_url": file["download_url"],
         "full_characters": len(full_content), "model_context_characters": len(model_context),
         "excerpt": excerpt, "source_id": source_id,
     })
     trace("context_assembly", after)
-    _step(trace, iteration=3, title="Нашли решение в файле", input_summary="Полный файл сохранён вне контекста модели.",
+    _step(trace, iteration=4, title="Нашли решение в файле", input_summary="Полный файл скачан вне контекста модели.",
           decision_summary="Найти финальное решение и повторно прочитать нужный фрагмент.",
           tool_summary="Файловое пространство → поиск фразы «Финальное решение»",
           result_summary="Найдено: 3 декабря, 11:00 МСК; источник [f-kometa-large], версия 4.",
@@ -495,7 +511,7 @@ def _large_response(trace: Trace, directory: Path, run_id: str, *, protected: bo
     })
     return (
         "Финальное решение в документе: демо «Кометы» 3 декабря 2026 года "
-        "в 11:00 МСК [f-kometa-large], версия 4. Полный файл сохранён отдельно; "
+        f"в 11:00 МСК [f-kometa-large], версия 4. Ссылка: {file['download_url']}. Полный файл сохранён отдельно; "
         "в контекст передан только нужный фрагмент."
     )
 

@@ -110,6 +110,34 @@ def _capture_pairs(bundle: dict[str, Any], runtime: AgentRuntime) -> None:
                 print(f"REVIEW {key}: сигнал до/после совпал", flush=True)
 
 
+def _capture_selected_pair(bundle: dict[str, Any], runtime: AgentRuntime,
+                           key: str, *, replace: bool) -> None:
+    stage_id, separator, scenario_id = key.partition("/")
+    scenario = next((item for stage in STAGES if stage["id"] == stage_id
+                     for item in stage["scenarios"]
+                     if item["id"] == scenario_id and item.get("demo")), None)
+    if not separator or scenario is None or stage_id not in PAIRED_STAGES:
+        raise ValueError(f"Неизвестный парный сценарий: {key}")
+    if key in bundle["pairs"] and not replace:
+        raise ValueError(f"Для перезаписи {key} укажите --replace")
+
+    pair: dict[str, Any] = {}
+    for variant in ("bad", "good"):
+        name = scenario_id + ("_bad" if variant == "bad" else "")
+        print(f"START {key} {variant}", flush=True)
+        run = runtime.create_run(scenario.get("prompt", DEFAULT_PROMPT), provider="cloud",
+                                 stage=stage_id, scenario=name)
+        _check_run(run)
+        _copy_file_space(run)
+        pair[variant] = run
+        count = sum(event["kind"] == "model_probe" and event["data"].get("mode") == "actual"
+                    for event in run["trace"])
+        print(f"DONE {key} {variant} model_calls={count}", flush=True)
+    bundle["pairs"][key] = pair
+    _save_bundle(bundle)
+    print(f"REPLACED {key}", flush=True)
+
+
 def _capture_singletons(bundle: dict[str, Any], runtime: AgentRuntime) -> None:
     for key, stage, scenario in (
         ("cycle/kometa", "cycle", "kometa"),
@@ -165,7 +193,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--section", choices=("all", "pairs", "singletons", "reports"), default="all")
     parser.add_argument("--fresh", action="store_true", help="Начать новую запись всех выбранных сценариев")
+    parser.add_argument("--pair", help="Перезаписать одну пару, например cycle/large_response")
+    parser.add_argument("--replace", action="store_true", help="Разрешить замену указанной пары")
     args = parser.parse_args()
+    if args.pair and args.fresh:
+        parser.error("--pair и --fresh нельзя использовать вместе")
+    if args.replace and not args.pair:
+        parser.error("--replace требует --pair")
     if not has_openai_api_key():
         raise SystemExit("OPENAI_API_KEY отсутствует; запись не запускалась")
     bundle = _new_bundle() if args.fresh else _read_bundle()
@@ -175,12 +209,18 @@ def main() -> None:
         if "initial_state" not in bundle["reports"]:
             bundle["reports"]["initial_state"] = runtime.state()
             _save_bundle(bundle)
-        if args.section in {"all", "pairs"}:
+        if args.pair:
+            _capture_selected_pair(bundle, runtime, args.pair, replace=args.replace)
+        elif args.section in {"all", "pairs"}:
             _capture_pairs(bundle, runtime)
-        if args.section in {"all", "singletons"}:
+        if not args.pair and args.section in {"all", "singletons"}:
             _capture_singletons(bundle, runtime)
-        if args.section in {"all", "reports"}:
+        if not args.pair and args.section in {"all", "reports"}:
             _capture_reports(bundle)
+    if args.pair:
+        from .recordings import split_bundle
+
+        split_bundle(ROOT)
     print("CAPTURE COMPLETE", flush=True)
 
 

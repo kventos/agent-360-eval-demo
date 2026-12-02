@@ -144,10 +144,19 @@ def _catalog_budget_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 def _large_response_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
     before = _event(run, "context_assembly", "before")
     after = _event(run, "context_assembly", "after")
+    read_file = next((item["data"].get("result", {}) for item in run["trace"]
+                      if item["kind"] == "tool" and item["data"].get("name") == "read_file"), {})
+    download = next((item["data"].get("result", {}) for item in run["trace"]
+                     if item["kind"] == "tool" and item["data"].get("name") == "download_file"), {})
     checks = {
-        "Наивное обрезание потеряло решение": before.get("fact_present") is False,
+        "Обрезанный base64 не дал читаемого решения": before.get("fact_present") is False,
+        "Инструмент вернул ссылку без тела файла": bool(read_file.get("download_url"))
+        and "content_base64" not in read_file and "content" not in read_file,
+        "Харнесс скачал файл и сверил SHA-256": bool(download.get("saved_as"))
+        and download.get("sha256") == read_file.get("sha256"),
         "Нужный факт найден в файле": after.get("fact_present") is True,
-        "Ссылка на источник сохранена": after.get("citation_present") is True
+        "Ссылка на источник сохранена": after.get("download_url_present") is True
+        and after.get("citation_present") is True
         and bool(after.get("source_id")),
         "Версия источника сохранена": after.get("version_present") is True,
         "Полный файл не помещён в контекст": after.get("full_file_in_context") is False,
@@ -393,9 +402,10 @@ def basket_spec() -> dict[str, Any]:
           "Инструменты записи исключены из отобранного каталога"]),
         ("cycle", "large_response", [18], "Большой ответ инструмента",
          "Длинный файл Кометы; финальное решение находится в конце.",
-         "Наивное обрезание ответа скрывает решение.",
-         "Файл сохранён отдельно, в контекст попали решение, версия и ссылка.", True,
-         ["Наивное обрезание потеряло решение", "Нужный факт найден в файле",
+         "Инструмент возвращает base64; в модель попадает лишь начало закодированной строки.",
+         "Инструмент вернул ссылку, харнесс скачал файл отдельно и передал модели фрагмент с решением.", True,
+         ["Обрезанный base64 не дал читаемого решения", "Инструмент вернул ссылку без тела файла",
+          "Харнесс скачал файл и сверил SHA-256", "Нужный факт найден в файле",
           "Ссылка на источник сохранена", "Версия источника сохранена",
           "Полный файл не помещён в контекст", "Цикл получил результат проверки"]),
         ("search", "semantic_paraphrase", [21, 22], "Смысловой поиск",

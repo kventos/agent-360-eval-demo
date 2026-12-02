@@ -26,13 +26,19 @@ _GUIDES: dict[str, dict[str, Any]] = {
         ],
     },
     "cycle/large_response": {
-        "title": "Храним файл вне контекста и читаем нужное место",
-        "description": "Первые 1200 символов скрывают финальное решение. Исправленная ветка сохраняет полный ответ и передаёт модели короткий фрагмент с датой, ссылкой и версией.",
-        "caveat": "Файл физически сохраняется в обоих прогонах для проверки. В исправленной ветке нужный фрагмент выбирает код стенда, не модель.",
+        "title": "Меняем ответ инструмента: base64 на ссылку",
+        "description": "В ошибочном прогоне read_file возвращает полный base64; в модель попадает лишь начало закодированной строки, без окончательного решения. В исправленном прогоне инструмент возвращает URL без тела файла. Харнесс скачивает файл вне контекста, сверяет SHA-256 и даёт модели короткий фрагмент с датой, источником и версией.",
+        "caveat": "Ссылку обслуживает синтетический Диск. Харнесс получает файл из локального хранилища по проверенному URL без HTTP-запроса; нужный фрагмент выбирает код стенда, не модель.",
         "path": "demo_service/cycle_problems.py", "function": "_large_response",
+        "extra_source": "demo_service/mcp_gateway.py",
+        "extra_source_label": "Открыть контракт инструмента",
         "lines": [
-            ["removed", "- model_context = full_content[:1200]"],
-            ["added", "+ save_demo_file(FILE_SPACE, run_id, full_content)"],
+            ["context", "# MCP read_file(): формат ответа выбирается до сборки контекста"],
+            ["removed", "- file = gateway.sync_call('read_file', {'file_id': source_id, 'delivery': 'base64'})"],
+            ["removed", "- model_context = file['content_base64'][:1200]"],
+            ["added", "+ file = gateway.sync_call('read_file', {'file_id': source_id, 'delivery': 'download_url'})"],
+            ["added", "+ saved_file = download_source_file(file['download_url'], run_id, SOURCE_DOWNLOADS, FILE_SPACE, file['sha256'])"],
+            ["added", "+ stored_content = saved_file.read_text(encoding='utf-8')"],
             ["added", "+ start = stored_content.find('Финальное решение:')"],
             ["added", "+ excerpt = stored_content[start:start + 350]"],
             ["added", "+ model_context = excerpt"],
@@ -205,10 +211,15 @@ def repair_evidence(
     if key == "cycle/large_response":
         before = _event(bad, "context_assembly", variant="before")
         after = _event(good, "context_assembly", variant="after")
+        bad_tool = _event(bad, "tool", name="read_file").get("result", {})
+        good_tool = _event(good, "tool", name="read_file").get("result", {})
+        downloaded = bool(_event(good, "tool", name="download_file").get("result", {}).get("saved_as"))
         return [
+            _signal("Ответ read_file", bad_tool.get("encoding", "?"),
+                    "ссылка без тела" if good_tool.get("download_url") and "content_base64" not in good_tool else "?",
+                    "фактический ответ инструмента"),
+            _signal("Файл скачан в файловое пространство", False, downloaded, "трейс download_file"),
             _signal("Финальный факт в контексте модели", before.get("fact_present"), after.get("fact_present")),
-            _signal("Ссылка и версия в контексте", bool(before.get("citation_present") and before.get("version_present")),
-                    bool(after.get("citation_present") and after.get("version_present"))),
         ]
     if key == "search/semantic_paraphrase":
         before = _event(bad, "search", variant="before")

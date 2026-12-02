@@ -123,6 +123,9 @@
     .np-observation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
     .np-observation > div { padding: 13px 14px; border: 1px solid #3c526e; border-radius: 10px; background: #101f33; }
     .np-observation p { max-height: 220px; margin: 0; overflow: auto; color: #d2e0ef; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .np-observation p.payload-base64 { border-left: 3px solid #ff9a79; padding-left: 10px; color: #ffd2c3; }
+    .np-observation p.payload-link { border-left: 3px solid #7edbb4; padding-left: 10px; color: #c4f4dc; }
+    .np-observation p.payload-base64 strong, .np-observation p.payload-link strong { display: block; margin-bottom: 5px; }
     .np-observation a { display: inline-block; margin-top: 9px; color: #9ed5ff; font-size: 13px; }
     .np-observation a[hidden] { display: none; }
     .np-observation details { margin-top: 9px; color: #a8c6df; font-size: 12px; }
@@ -1070,13 +1073,14 @@
         const evidence = wikiEvidence || pairEvidence;
         np.repairEvidence.hidden = !Array.isArray(evidence) || !evidence.length;
         np.repairEvidence.replaceChildren();
+        const signalValue = value => typeof value === "boolean" ? (value ? "да" : "нет") : text(value);
         if (Array.isArray(evidence)) evidence.forEach(row => {
           const card = element("article", "");
           const values = element("div", "values");
           if (JSON.stringify(row.bad) === JSON.stringify(row.good)) {
-            values.append(element("span", "same", `В обоих прогонах: ${text(row.bad)}`));
+            values.append(element("span", "same", `В обоих прогонах: ${signalValue(row.bad)}`));
           } else {
-            values.append(element("span", "bad", `До: ${text(row.bad)}`), element("span", "good", `После: ${text(row.good)}`));
+            values.append(element("span", "bad", `До: ${signalValue(row.bad)}`), element("span", "good", `После: ${signalValue(row.good)}`));
           }
           card.append(element("strong", "", row.label), values, element("small", "", `Источник: ${row.source || "трейс прогона"}`));
           np.repairEvidence.append(card);
@@ -1160,14 +1164,45 @@
           const eventData = event.data || {};
           return `${eventData.name || event.kind}: ${JSON.stringify(eventData.result ?? eventData, null, 2)}`;
         }).join("\n\n");
-        np.toolResult.textContent = item
-          ? `${data.tool_summary || data.call || "Наблюдение"}\n${thisStepTools.length ? thisStepTools.map(summarizePairEvent).join("\n") : data.observation || data.result_summary || "Ответ ещё не записан."}`
-          : "Пока нет шага.";
+        const isLargeResponse = config.key === "cycle/large_response";
+        const readFileEvent = isLargeResponse ? thisStepTools.find(event => event.kind === "tool" && event.data?.name === "read_file") : null;
+        const readFileResult = readFileEvent?.data?.result || {};
+        const downloadEvent = isLargeResponse ? thisStepTools.find(event => event.kind === "tool" && event.data?.name === "download_file") : null;
+        const downloadResult = downloadEvent?.data?.result || {};
+        np.toolResult.classList.remove("payload-base64", "payload-link");
+        if (typeof readFileResult.content_base64 === "string") {
+          const encoded = readFileResult.content_base64;
+          np.toolResult.classList.add("payload-base64");
+          np.toolResult.replaceChildren(
+            element("strong", "", "Инструмент вернул base64"),
+            element("span", "", `Начало ответа: ${encoded.slice(0, 120)}${encoded.length > 120 ? "…" : ""}\nДлина base64: ${encoded.length} символов${readFileResult.content_bytes ? ` · исходный файл: ${readFileResult.content_bytes} байт` : ""}.${readFileResult.sha256 ? `\nSHA-256: ${readFileResult.sha256}` : ""}\nПолный ответ инструмента — ниже.`)
+          );
+        } else if (readFileResult.download_url) {
+          np.toolResult.classList.add("payload-link");
+          np.toolResult.replaceChildren(
+            element("strong", "", "Инструмент вернул ссылку на скачивание"),
+            element("span", "", `Адрес из ответа read_file: ${readFileResult.download_url}${readFileResult.content_bytes ? `\nРазмер файла: ${readFileResult.content_bytes} байт` : ""}${readFileResult.sha256 ? ` · SHA-256: ${readFileResult.sha256}` : ""}\nСодержимого файла в этом ответе нет.`)
+          );
+        } else if (downloadEvent) {
+          const savedPath = downloadResult.saved_as || downloadResult.file_space_path || downloadResult.saved_path || downloadResult.path;
+          np.toolResult.classList.add("payload-link");
+          np.toolResult.replaceChildren(
+            element("strong", "", "Харнесс скачал файл в файловое пространство"),
+            element("span", "", `download_file${savedPath ? ` → ${savedPath}` : " завершён"}${downloadResult.content_bytes ? `\nСохранено ${downloadResult.content_bytes} байт` : ""}${downloadResult.sha256 ? ` · SHA-256: ${downloadResult.sha256}` : ""}. Полный файл не передан модели.`)
+          );
+        } else {
+          np.toolResult.textContent = item
+            ? `${data.tool_summary || data.call || "Наблюдение"}\n${thisStepTools.length ? thisStepTools.map(summarizePairEvent).join("\n") : data.observation || data.result_summary || "Ответ ещё не записан."}`
+            : "Пока нет шага.";
+        }
         np.toolDetails.hidden = !thisStepTools.length;
         np.toolRaw.textContent = currentToolResponse;
-        const downloadUrl = exchange.download_url;
+        const downloadUrl = readFileResult.download_url || (isLargeResponse ? null : exchange.download_url);
         np.toolDownload.hidden = !downloadUrl;
-        if (downloadUrl) np.toolDownload.href = downloadUrl;
+        if (downloadUrl) {
+          np.toolDownload.href = downloadUrl;
+          np.toolDownload.textContent = isLargeResponse ? "Скачать по ссылке из ответа read_file" : "Скачать полный ответ инструмента";
+        }
         const check = data.progress_check;
         np.guardResult.textContent = !item ? "Пока нет шага." : config.key !== "cycle/wiki_unavailable"
           ? text(data.check || data.progress_summary || data.next_step || "Решение на этом шаге не записано.")
@@ -1175,7 +1210,7 @@
           ? `Новые источники: ${check.new_source_ids?.length ? check.new_source_ids.join(", ") : "нет"}\nТот же вызов: ${check.same_call ? "да" : "нет"}\nДифф ответа с прошлым шагом: ${check.same_result ? "нет" : "есть"}\nШагов без прогресса подряд: ${check.no_progress_streak ?? 0}\nРешение: ${check.decision === "partial" ? "остановить повторы, выдать частичный ответ" : "продолжить"}`
           : `Проверки сравнения нет. ${data.progress_summary || "Цикл не сравнивает этот результат с предыдущим."}\nСледующий шаг: ${data.next_step || "не записан"}`;
         np.proof.textContent = exchange.response_id
-          ? `${run?.replay?.recorded ? "Сохранённый реальный ответ OpenAI API" : "Реальный ответ OpenAI API"}: ${exchange.response_id}. ${highlighted ? "Цветом отмечены дословные слова модели; " : "Ответ модели показан дословно; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
+          ? `${run?.replay?.recorded ? "Сохранённый реальный ответ OpenAI API" : "Реальный ответ OpenAI API"}: ${exchange.response_id}.${run?.replay?.recorded && run?.created_at ? ` Записан ${new Date(run.created_at).toLocaleString("ru-RU")}.` : ""} ${highlighted ? "Цветом отмечены дословные слова модели; " : "Ответ модели показан дословно; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
           : exchange.mode === "not_called" ? "На этом шаге проверка остановила вызов до OpenAI API. Ответа модели здесь нет."
           : item ? "Шаг записан. Если ответ модели ещё не появился, вызов OpenAI API продолжается." : "Вызовы инструментов в контролируемом опыте задаёт стенд; ответы модели получаем через OpenAI API.";
         np.final.hidden = !run || run.status === "running";

@@ -817,7 +817,7 @@ class AgentRuntime:
         run_variant = "before" if scenario.endswith("_bad") else "after"
         file_content: str | None = None
         file_path = Path(__file__).parent / "data" / "file-space" / f"{run_id}.txt"
-        if scenario in {"large_response", "large_response_bad", "file_space", "file_space_bad"}:
+        if scenario in {"large_response", "file_space", "file_space_bad"}:
             file_content = file_path.read_text(encoding="utf-8")
 
         for item in run["trace"]:
@@ -891,12 +891,18 @@ class AgentRuntime:
             response = model.send(payload)
             answer = parse_probe_response(response)
             tool_result_text = json.dumps(prior_result, ensure_ascii=False, indent=2)
+            if scenario == "large_response_bad" and step.get("model_context_mode") == "naive_cut":
+                tool_result_text = (
+                    f"read_file вернул base64; модель получила только первые "
+                    f"{len(override_context or '')} символов закодированного ответа. "
+                    "Полный payload сохранён в трейсе инструмента."
+                )
             if file_snapshot is not None:
                 tool_result_text = (
-                    f"read_file вернул {file_snapshot['characters']} символов; "
+                    f"Харнесс скачал по ссылке файл из {file_snapshot['characters']} символов; "
                     f"финальное решение начинается с позиции {file_snapshot['final_decision_offset']}. "
                     f"SHA-256: {file_snapshot['sha256']}. "
-                    f"Полный ответ: {file_snapshot['download_url']}"
+                    f"Файл в файловом пространстве: {file_snapshot['download_url']}"
                 )
             probe_note = (
                 "Сбойные данные и вызов инструмента подготовлены харнессом; "
