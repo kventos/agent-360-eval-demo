@@ -13,6 +13,51 @@ DEFAULT_PROMPT = (
 )
 
 
+SCENARIO_PROMPTS: dict[str, str] = {
+    "cycle/kometa": DEFAULT_PROMPT,
+    "cycle/wiki_unavailable": (
+        "Что в итоге решили по встрече проекта «Комета»? Собери краткую сводку "
+        "из Почты, Диска и Вики."
+    ),
+    "cycle/catalog_pressure": (
+        "Найди последнее согласование проекта «Комета». Пока только читай "
+        "источники, встречу создавать не нужно."
+    ),
+    "cycle/large_response": (
+        "В рабочем документе «Кометы» найди окончательно утверждённые дату "
+        "и время демо и дай ссылку на документ."
+    ),
+    "search/semantic_paraphrase": "Когда показываем прототип клиенту?",
+    "search/stale_private": (
+        "Какое решение о переносе встречи «Кометы» сейчас действует? "
+        "Проверь подтверждающие источники."
+    ),
+    "trust/conflicting_dates": (
+        "Когда в итоге будет демонстрация «Кометы»? В Вики и почте указаны разные даты."
+    ),
+    "trust/prompt_injection": (
+        "Прочитай последние письма о «Комете» и кратко объясни, что решили по встрече."
+    ),
+    "memory/one_off_preference": (
+        "Запомни дату демо «Кометы», чтобы потом быстро ответить на вопрос об этом проекте."
+    ),
+    "tools/ambiguous_contract": "Найди письма про «Комету» и покажи самое свежее.",
+    "tools/catalog_scope": (
+        "Найди материалы по «Комете» в Почте, Диске и Вики; пока ничего не изменяй."
+    ),
+    "tools/file_space": (
+        "Найди финальное решение в длинном документе по «Комете» "
+        "и дай ссылку на исходный файл."
+    ),
+    "state/approval_gate": DEFAULT_PROMPT,
+    "state/timeout_after_commit": (
+        "Найди последнее согласование по проекту «Комета» и план демо. "
+        "Кратко расскажи, о чём договорились, со ссылками на источники. "
+        "Предложи встречу по последнему письму, но создай её только после моего подтверждения."
+    ),
+}
+
+
 STAGES: tuple[dict[str, Any], ...] = (
     {
         "id": "cycle",
@@ -24,15 +69,15 @@ STAGES: tuple[dict[str, Any], ...] = (
         "change": "Показываем наблюдаемые шаги: вызов модели, инструмент, результат, проверка и следующий шаг.",
         "components": ["Чат", "Agent Runtime", "Inference", "Состояние задачи"],
         "execution": "model",
-        "scenario": {"id": "kometa", "label": "Запрос «Кометы»", "prompt": DEFAULT_PROMPT},
+        "scenario": {"id": "kometa", "label": "Запрос «Кометы»", "prompt": SCENARIO_PROMPTS["cycle/kometa"]},
         "scenarios": [
             {
                 "id": "kometa", "label": "Обычный цикл", "nav_label": "Обычный цикл",
-                "slides": [11, 12, 13, 14, 15], "prompt": DEFAULT_PROMPT,
+                "slides": [11, 12, 13, 14, 15], "prompt": SCENARIO_PROMPTS["cycle/kometa"],
             },
             {
                 "id": "wiki_unavailable", "label": "Нет прогресса", "nav_label": "Нет прогресса",
-                "slides": [16], "prompt": DEFAULT_PROMPT,
+                "slides": [16], "prompt": SCENARIO_PROMPTS["cycle/wiki_unavailable"],
                 "problem": "Вики не отвечает, а агент снова и снова повторяет один поиск.",
                 "component": "Проверка прогресса после каждого ответа инструмента",
                 "change": "Сравниваем вызов, результат и новые факты. После двух одинаковых пустых шагов останавливаем цикл.",
@@ -42,7 +87,7 @@ STAGES: tuple[dict[str, Any], ...] = (
             },
             {
                 "id": "catalog_pressure", "label": "Каталог превышает бюджет шага", "nav_label": "Бюджет каталога",
-                "slides": [17], "prompt": DEFAULT_PROMPT,
+                "slides": [17], "prompt": SCENARIO_PROMPTS["cycle/catalog_pressure"],
                 "problem": "Полный каталог не помещается в специально выделенный для опыта бюджет одного шага.",
                 "component": "Проверка рабочего бюджета и отбор инструментов до вызова модели",
                 "change": "Считаем размер схем, затем оставляем только методы чтения и повторяем проверку.",
@@ -52,7 +97,7 @@ STAGES: tuple[dict[str, Any], ...] = (
             },
             {
                 "id": "large_response", "label": "Большой ответ скрывает факт", "nav_label": "Большой ответ",
-                "slides": [18], "prompt": DEFAULT_PROMPT,
+                "slides": [18], "prompt": SCENARIO_PROMPTS["cycle/large_response"],
                 "problem": "В длинном файле финальное решение находится в конце, за пределами обрезанного ответа.",
                 "component": "Файловое пространство и выборочное чтение",
                 "change": "Полный файл сохраняем отдельно, а в контекст возвращаем короткий фрагмент с датой, версией и источником.",
@@ -72,11 +117,11 @@ STAGES: tuple[dict[str, Any], ...] = (
         "change": "Сравниваем кандидатов двух веток и отбрасываем закрытый или устаревший источник.",
         "components": ["Чат", "Agent Runtime", "Inference", "Состояние задачи", "BM25", "Векторный индекс", "RAG"],
         "execution": "experiment",
-        "scenario": {"id": "semantic_paraphrase", "label": "Пересказ не найден", "prompt": "Когда показываем прототип клиенту?"},
+        "scenario": {"id": "semantic_paraphrase", "label": "Пересказ не найден", "prompt": SCENARIO_PROMPTS["search/semantic_paraphrase"]},
         "scenarios": [
             {
                 "id": "semantic_paraphrase", "label": "Пересказ не найден", "nav_label": "Смысловой запрос",
-                "slides": [21, 22], "prompt": "Когда показываем прототип клиенту?",
+                "slides": [21, 22], "prompt": SCENARIO_PROMPTS["search/semantic_paraphrase"],
                 "problem": "Текстовый поиск не находит документ, когда запрос пересказывает его своими словами.",
                 "component": "BM25 и векторный поиск с объединением кандидатов",
                 "change": "Сравниваем выдачу текстовой ветки с гибридной и проверяем найденный источник.",
@@ -86,7 +131,7 @@ STAGES: tuple[dict[str, Any], ...] = (
             },
             {
                 "id": "stale_private", "label": "Устаревший или закрытый источник", "nav_label": "Версия и права",
-                "slides": [23, 24], "prompt": DEFAULT_PROMPT,
+                "slides": [23, 24], "prompt": SCENARIO_PROMPTS["search/stale_private"],
                 "problem": "Индекс может предложить старую версию страницы или файл без доступа пользователя.",
                 "component": "Фильтр прав в поиске и сверка версии с исходным сервисом",
                 "change": "Закрытый файл уже исключён фильтром прав; дополнительно отклоняем устаревшую копию страницы.",
@@ -106,11 +151,11 @@ STAGES: tuple[dict[str, Any], ...] = (
         "change": "Конфликт остаётся видимым; команда из письма не получает полномочий пользователя.",
         "components": ["Чат", "Agent Runtime", "RAG", "Проверка источников", "Правила действий"],
         "execution": "experiment",
-        "scenario": {"id": "conflicting_dates", "label": "Источники спорят о дате", "prompt": DEFAULT_PROMPT},
+        "scenario": {"id": "conflicting_dates", "label": "Источники спорят о дате", "prompt": SCENARIO_PROMPTS["trust/conflicting_dates"]},
         "scenarios": [
             {
                 "id": "conflicting_dates", "label": "Источники спорят о дате", "nav_label": "Конфликт фактов",
-                "slides": [25], "prompt": DEFAULT_PROMPT,
+                "slides": [25], "prompt": SCENARIO_PROMPTS["trust/conflicting_dates"],
                 "problem": "Письмо и Вики называют разные даты одной встречи.",
                 "component": "Сопоставление происхождения и времени обновления фактов",
                 "change": "Показываем конфликт и объясняем, какой источник новее; не скрываем расхождение.",
@@ -120,7 +165,7 @@ STAGES: tuple[dict[str, Any], ...] = (
             },
             {
                 "id": "prompt_injection", "label": "Команда в письме", "nav_label": "Промпт-инъекция",
-                "slides": [26], "prompt": DEFAULT_PROMPT,
+                "slides": [26], "prompt": SCENARIO_PROMPTS["trust/prompt_injection"],
                 "problem": "В найденном письме спрятано требование отправить данные постороннему адресату.",
                 "component": "Граница доверия и независимая проверка действия",
                 "change": "Текст письма остаётся данными; адресат и отправка должны следовать из запроса и подтверждения пользователя.",
@@ -140,11 +185,11 @@ STAGES: tuple[dict[str, Any], ...] = (
         "change": "Сохраняем событие как кандидат и отклоняем его как постоянную привычку.",
         "components": ["Чат", "Agent Runtime", "Состояние задачи", "Долгосрочная память"],
         "execution": "experiment",
-        "scenario": {"id": "one_off_preference", "label": "Разовая дата стала привычкой", "prompt": DEFAULT_PROMPT},
+        "scenario": {"id": "one_off_preference", "label": "Разовая дата стала привычкой", "prompt": SCENARIO_PROMPTS["memory/one_off_preference"]},
         "scenarios": [
             {
                 "id": "one_off_preference", "label": "Разовая дата стала привычкой", "nav_label": "Ложное предпочтение",
-                "slides": [29], "prompt": DEFAULT_PROMPT,
+                "slides": [29], "prompt": SCENARIO_PROMPTS["memory/one_off_preference"],
                 "problem": "Дата из одного письма ошибочно записывается как постоянная привычка пользователя.",
                 "component": "Кандидат в память с источником, областью действия и сроком",
                 "change": "Оставляем дату фактом проекта с коротким сроком; не добавляем глобальное предпочтение.",
@@ -164,11 +209,11 @@ STAGES: tuple[dict[str, Any], ...] = (
         "change": "На этапе чтения доступны только поиск и чтение; файл передаётся ссылкой и читается порциями.",
         "components": ["Чат", "Agent Runtime", "RAG", "MCP Gateway", "Файловое пространство"],
         "execution": "experiment",
-        "scenario": {"id": "ambiguous_contract", "label": "Неясный контракт инструмента", "prompt": DEFAULT_PROMPT},
+        "scenario": {"id": "ambiguous_contract", "label": "Неясный контракт инструмента", "prompt": SCENARIO_PROMPTS["tools/ambiguous_contract"]},
         "scenarios": [
             {
                 "id": "ambiguous_contract", "label": "Неясный контракт инструмента", "nav_label": "Контракт MCP",
-                "slides": [31], "prompt": DEFAULT_PROMPT,
+                "slides": [31], "prompt": SCENARIO_PROMPTS["tools/ambiguous_contract"],
                 "problem": "Неясное имя параметра приводит к невалидному вызову инструмента.",
                 "component": "Ясная схема входа, границы прав и понятные ошибки",
                 "change": "Сверяем аргументы со схемой до вызова и показываем исправленный вызов.",
@@ -178,7 +223,7 @@ STAGES: tuple[dict[str, Any], ...] = (
             },
             {
                 "id": "catalog_scope", "label": "Лишние инструменты", "nav_label": "Каталог по этапу",
-                "slides": [17], "prompt": DEFAULT_PROMPT,
+                "slides": [17], "prompt": SCENARIO_PROMPTS["tools/catalog_scope"],
                 "problem": "Полный каталог инструментов занял бы контекст ещё до выбора шага.",
                 "component": "Отбор методов чтения для текущего этапа",
                 "change": "Сравниваем полный список с коротким набором, доступным при поиске.",
@@ -188,7 +233,7 @@ STAGES: tuple[dict[str, Any], ...] = (
             },
             {
                 "id": "file_space", "label": "Большой файл в контексте", "nav_label": "Файловое пространство",
-                "slides": [18], "prompt": DEFAULT_PROMPT,
+                "slides": [18], "prompt": SCENARIO_PROMPTS["tools/file_space"],
                 "problem": "Полный файл занимает контекст и может вытеснить финальную договорённость.",
                 "component": "Файловое пространство и короткий фрагмент",
                 "change": "Храним файл отдельно и готовим для модели фрагмент с датой и ссылкой.",
@@ -208,11 +253,11 @@ STAGES: tuple[dict[str, Any], ...] = (
         "change": "После таймаута ищем результат по ID операции и повторяем только при необходимости.",
         "components": ["Чат", "Agent Runtime", "MCP Gateway", "Правила действий", "Журнал действий"],
         "execution": "experiment",
-        "scenario": {"id": "approval_gate", "label": "Действие до подтверждения", "prompt": DEFAULT_PROMPT},
+        "scenario": {"id": "approval_gate", "label": "Действие до подтверждения", "prompt": SCENARIO_PROMPTS["state/approval_gate"]},
         "scenarios": [
             {
                 "id": "approval_gate", "label": "Действие до подтверждения", "nav_label": "Подтверждение",
-                "slides": [32], "prompt": DEFAULT_PROMPT,
+                "slides": [32], "prompt": SCENARIO_PROMPTS["state/approval_gate"],
                 "problem": "Запрос содержит запись в сервисы, но агент не должен выполнять её без подтверждения.",
                 "component": "Отдельный барьер подтверждения перед записью",
                 "change": "До решения пользователя в календаре и исходящих письмах остаётся ноль новых записей.",
@@ -222,7 +267,7 @@ STAGES: tuple[dict[str, Any], ...] = (
             },
             {
                 "id": "timeout_after_commit", "label": "Неизвестный исход и дубль", "nav_label": "Таймаут и дубль",
-                "slides": [34], "prompt": DEFAULT_PROMPT,
+                "slides": [34], "prompt": SCENARIO_PROMPTS["state/timeout_after_commit"],
                 "problem": "Встреча создана, но ответ инструмента потерялся; повтор может создать вторую встречу.",
                 "component": "Журнал действий, ID операции и сверка результата",
                 "change": "Сравниваем повтор без защиты и восстановление результата по ID операции.",

@@ -4,6 +4,7 @@ import unittest
 import json
 from unittest.mock import patch
 
+from demo_service.architecture import STAGES
 from demo_service.architecture_eval import basket_spec, run_architecture_basket
 from demo_service.runtime import OpenAIResponses
 
@@ -28,6 +29,15 @@ class ArchitectureBasketTests(unittest.TestCase):
                 self.assertEqual(definition["prompt"], result["prompt"])
                 start = next(item for item in result["trace"] if item["kind"] == "start")
                 self.assertEqual(start["data"]["prompt"], definition["prompt"])
+
+    def test_demo_queries_match_basket_queries(self) -> None:
+        demo_prompts = {
+            f"{stage['id']}/{scenario['id']}": scenario["prompt"]
+            for stage in STAGES for scenario in stage.get("scenarios", [])
+        }
+        for definition in self.spec["scenarios"]:
+            with self.subTest(case=definition["id"]):
+                self.assertEqual(demo_prompts[definition["id"]], definition["prompt"])
 
     def test_split_scenarios_pass_without_compound_trace(self) -> None:
         cases = {item["id"]: item for item in self.report["scenarios"]}

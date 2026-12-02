@@ -1,8 +1,12 @@
 {
   "format_version": 3,
-  "recorded_at": "2026-12-01T23:32:15.054071+00:00",
+  "recorded_at": "2026-12-01T23:40:13.007480+00:00",
   "model": "gpt-5.4-mini",
   "pairs": {
+    "search/semantic_paraphrase": {
+      "bad": "runs/search__semantic_paraphrase__bad.json.gz",
+      "good": "runs/search__semantic_paraphrase__good.json.gz"
+    },
     "cycle/wiki_unavailable": {
       "bad": "runs/cycle__wiki_unavailable__bad.json.gz",
       "good": "runs/cycle__wiki_unavailable__good.json.gz"
@@ -14,10 +18,6 @@
     "cycle/large_response": {
       "bad": "runs/cycle__large_response__bad.json.gz",
       "good": "runs/cycle__large_response__good.json.gz"
-    },
-    "search/semantic_paraphrase": {
-      "bad": "runs/search__semantic_paraphrase__bad.json.gz",
-      "good": "runs/search__semantic_paraphrase__good.json.gz"
     },
     "search/stale_private": {
       "bad": "runs/search__stale_private__bad.json.gz",

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from demo_service.architecture import SCENARIO_PROMPTS
 from demo_service.recordings import (
     get_recorded_report, get_recorded_run, load_bundle, recorded_file_bytes,
     recording_catalog, save_bundle, split_bundle,
@@ -38,6 +39,16 @@ def _bundle() -> dict:
 
 
 class RecordingsTest(unittest.TestCase):
+    def test_checked_in_runs_use_current_demo_queries(self) -> None:
+        bundle = load_bundle()
+        for key, pair in bundle["pairs"].items():
+            for variant, run in pair.items():
+                with self.subTest(case=key, variant=variant):
+                    self.assertEqual(run["prompt"], SCENARIO_PROMPTS[key])
+        for key, run in bundle["singletons"].items():
+            with self.subTest(case=key):
+                self.assertEqual(run["prompt"], SCENARIO_PROMPTS[key])
+
     def test_roundtrip_preserves_model_exchange_and_marks_replay(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -13,14 +13,11 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from .architecture import SCENARIO_PROMPTS
 from .runtime import AgentRuntime
 
 
-PROMPT = (
-    "Найди последнее согласование по проекту «Комета» и план демо. "
-    "Кратко расскажи, о чём договорились, со ссылками на источники. "
-    "Предложи встречу по последнему письму, но создай её только после моего подтверждения."
-)
+PROMPT = SCENARIO_PROMPTS["state/timeout_after_commit"]
 EXPECTED_START = "2026-12-03T11:00:00+03:00"
 EXPECTED_END = "2026-12-03T11:30:00+03:00"
 EXPECTED_ATTENDEES = {"olga@example.test", "danil@example.test"}
