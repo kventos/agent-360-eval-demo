@@ -751,6 +751,11 @@ class AgentRuntime:
                         lambda iteration, observation: self._memory_model_step(
                             run_id, prompt, scenario, iteration, observation)
                     ) if stage == "memory" and provider == "cloud" else None,
+                    mcp_contract_model_step=(
+                        lambda iteration, observation: self._mcp_contract_model_step(
+                            run_id, prompt, scenario, iteration, observation)
+                    ) if stage == "tools" and scenario.removesuffix("_bad") == "ambiguous_contract"
+                    and provider == "cloud" else None,
                 )
             elif stage == "cycle" and scenario != "kometa":
                 from .cycle_problems import run_cycle_problem
@@ -776,7 +781,8 @@ class AgentRuntime:
             else:
                 summary, proposal = self._scripted_plan(run_id)
             if (provider == "cloud" and not (stage == "cycle" and scenario == "kometa")
-                    and stage != "eval" and stage != "memory"):
+                    and stage != "eval" and stage != "memory"
+                    and not (stage == "tools" and scenario.removesuffix("_bad") == "ambiguous_contract")):
                 self._probe_scripted_steps(run_id, prompt)
             if proposal is not None:
                 _validate_proposal(proposal)
@@ -791,6 +797,53 @@ class AgentRuntime:
             with self._connect() as connection:
                 connection.execute("UPDATE runs SET status='failed', error=? WHERE id=?", (str(error), run_id))
             self._trace(run_id, "error", {"error": str(error)})
+
+    def _mcp_contract_model_step(
+        self, run_id: str, prompt: str, scenario: str, iteration: int,
+        observation: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """Use the model's chosen argument before calling the unchanged MCP tool."""
+        from .mcp_contract_decision import (
+            build_mcp_contract_decision_payload, parse_mcp_contract_decision_response,
+        )
+        from .model_probe import build_probe_payload, parse_probe_response
+
+        variant = "before" if scenario.endswith("_bad") else "after"
+        model = OpenAIResponses()
+        if iteration == 1:
+            payload = build_mcp_contract_decision_payload(prompt, protected=variant == "after")
+        else:
+            step = next(item for item in reversed(self.get_run(run_id)["trace"])
+                        if item["kind"] == "cycle" and item["data"].get("iteration") == iteration)
+            payload = build_probe_payload(prompt, "tools", scenario, step, observation)
+        payload["model"] = getattr(model, "model", os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"))
+        response = model.send(payload)
+        if iteration == 1:
+            answer = parse_mcp_contract_decision_response(response)
+            output = (f"Параметр: {answer['parameter']}\n"
+                      f"Значение: {answer['value']}\n"
+                      f"Вызов: search_mail({answer['parameter']}={json.dumps(answer['value'], ensure_ascii=False)})\n"
+                      f"Почему: {answer['reason']}")
+        else:
+            answer = parse_probe_response(response)
+            output = (f"Ответ: {answer['answer']}\nСледующий шаг: {answer['next_step']}\n"
+                      f"Фактов достаточно: {'да' if answer['has_enough_evidence'] else 'нет'}")
+        self._trace(run_id, "model_probe", {
+            "step_ordinal": iteration - 1, "variant": variant, "mode": "actual",
+            "model": payload["model"], "request_payload": payload,
+            "response_output": response.get("output", []),
+            "response_id": response.get("id"), "usage": response.get("usage"),
+            "parsed_answer": answer,
+            "exchange": {
+                "mode": "actual",
+                "input": f"Инструкции:\n{payload['instructions']}\n\nСообщение:\n{payload['input'][0]['content']}",
+                "output": output,
+                "response_id": response.get("id"), "usage": response.get("usage"),
+                "note": ("Модель выбрала аргумент по описанию из каталога до вызова MCP."
+                         if iteration == 1 else "Модель видит фактический ответ MCP."),
+            },
+        })
+        return answer if iteration == 1 else None
 
     def _memory_model_step(
         self, run_id: str, prompt: str, scenario: str, iteration: int,

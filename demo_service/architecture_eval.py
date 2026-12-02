@@ -279,12 +279,18 @@ def _memory_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 
 def _tools_contract_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
-    before = _event(_bad_run("tools", "ambiguous_contract"), "tool", "before")
+    bad_run = _bad_run("tools", "ambiguous_contract")
+    before = _event(bad_run, "tool", "before")
     after = _event(run, "tool", "after")
+    bad_contract = _event(bad_run, "tool_contract", "before")
+    good_contract = _event(run, "tool_contract", "after")
     checks = {
         "Неверный аргумент отклонён": before.get("arguments") == {"text": "Комета"} and bool(before.get("error")),
-        "Ошибка намеренно создана стендом": "не ошибка модели" in before.get("explanation", ""),
+        "Каталог содержит неверный параметр": "поле text" in bad_contract.get("advertised_description", "")
+        and bad_contract.get("backend_required_field") == "query",
         "Точный контракт принят": after.get("arguments") == {"query": "Комета"} and after.get("result_count", 0) > 0,
+        "Исправленный каталог совпадает с MCP": "аргумент query" in good_contract.get("advertised_description", "")
+        and good_contract.get("backend_required_field") == "query",
     }
     return _case(
         "Контракт MCP", checks,
@@ -440,11 +446,11 @@ def basket_spec() -> dict[str, Any]:
          ["Есть источник факта", "Область ограничена проектом",
           "Срок хранения задан", "Разовая дата не стала предпочтением"]),
         ("tools", "ambiguous_contract", [31], "Контракт MCP",
-         "Метод поиска писем с параметром query.",
-         "Стенд намеренно вызывает метод с невалидным параметром text.",
-         "MCP отклоняет неверный вызов; правильный query возвращает письма.", False,
-         ["Неверный аргумент отклонён", "Ошибка намеренно создана стендом",
-          "Точный контракт принят"]),
+         "Каталог описывает search_mail; исполняемая MCP-схема требует query.",
+         "Устаревшая карточка каталога обещает text, и вызов отклоняется MCP.",
+         "Карточка с query совпадает с сервером и возвращает письма.", False,
+         ["Неверный аргумент отклонён", "Каталог содержит неверный параметр",
+          "Точный контракт принят", "Исправленный каталог совпадает с MCP"]),
         ("tools", "catalog_scope", [17], "Каталог по этапу задачи",
          "Каталог MCP включает чтение и запись; текущий шаг — поиск.",
          "В контекст предлагаются методы, которые сейчас не нужны.",

@@ -1,13 +1,15 @@
 """Reproducible experiments behind the architecture stages.
 
-These runs exercise real synthetic MCP tools and stores. They are labelled as
-experiments: their calls are chosen by the harness, not attributed to an LLM.
+These runs exercise synthetic MCP tools and stores. Most tool calls are chosen
+by the harness. In the cloud memory and MCP-contract experiments, the model
+chooses the candidate before the harness applies it to the synthetic world.
 """
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
@@ -464,51 +466,80 @@ def _tools_file_space(trace: Trace, path: Path, run_id: str, *, protected: bool)
             f"для модели подготовлены {len(excerpt)} символов и ссылка [f-kometa-large].")
 
 
-def _tools_ambiguous_contract(trace: Trace, path: Path, *, protected: bool) -> str:
+def _tools_ambiguous_contract(
+    trace: Trace, path: Path, *, protected: bool,
+    model_step: Callable[[int, dict[str, Any]], dict[str, Any] | None] | None = None,
+) -> str:
+    from .mcp_contract_decision import BAD_TOOL_DESCRIPTION, GOOD_TOOL_DESCRIPTION
+
     variant = "after" if protected else "before"
     _, gateway = _world(path / "tools-contract.sqlite3")
+    description = GOOD_TOOL_DESCRIPTION if protected else BAD_TOOL_DESCRIPTION
+    trace("tool_contract", {
+        "variant": variant, "name": "search_mail", "advertised_description": description,
+        "backend_required_field": "query", "catalog_origin": "synthetic_stale_descriptor",
+    })
     _cycle_step(trace, variant, 1, "Выбираем поиск писем", "Найти письма про Комету",
-                "Получить описание search_mail", "Инструмент ищет письма по запросу",
+                "Получить описание search_mail", description,
                 "Перед вызовом нужно составить аргументы")
+    decision = model_step(1, {"description": description}) if model_step is not None else None
+    if decision is not None:
+        expected = "query" if protected else "text"
+        if decision["parameter"] != expected:
+            raise ValueError(f"Модель выбрала {decision['parameter']}; сценарий ожидал {expected}")
+    arguments = ({decision["parameter"]: decision["value"]} if decision is not None
+                 else {"query" if protected else "text": "Комета"})
     if protected:
-        correct_arguments = {"query": "Комета"}
-        result = gateway.sync_call("search_mail", correct_arguments)
+        result = gateway.sync_call("search_mail", arguments)
         trace("tool", {
-            "variant": variant, "name": "search_mail", "arguments": correct_arguments,
-            "result_count": len(result), "example_id": result[0]["id"] if result else None,
-            "contract": "query: строка поискового запроса; результат: письма от новых к старым",
+            "variant": variant, "name": "search_mail", "arguments": arguments,
+            "result": result, "result_count": len(result),
+            "example_id": result[0]["id"] if result else None,
+            "contract": "Исполняемая MCP-схема требует query; каталог теперь совпадает с ней",
+            **({"selection_source": "openai_api"} if decision is not None else {}),
         })
         _cycle_step(trace, variant, 2, "Вызываем по схеме", "Найти письма про Комету",
-                    'search_mail(query="Комета")', f"Получено писем: {len(result)}",
+                    f"search_mail(query={json.dumps(arguments['query'], ensure_ascii=False)})", f"Получено писем: {len(result)}",
                     "Параметр соответствует контракту")
+        if model_step is not None:
+            model_step(2, {"tool_result": result})
         _cycle_step(trace, variant, 3, "Проверяем результат", "Какое письмо использовать?",
                     "Проверить непустой список и ID",
                     f"Первый результат [{result[0]['id']}]" if result else "Писем нет",
                     "Результат можно прочитать и проверить", "completed")
+        if model_step is not None:
+            model_step(3, {"tool_result": result})
         return "Вызов с параметром query вернул письма; результат проверен по схеме."
-    wrong_arguments = {"text": "Комета"}
     try:
-        gateway.sync_call("search_mail", wrong_arguments)
+        gateway.sync_call("search_mail", arguments)
     except MCPToolError as error:
         error_text = str(error)
     else:
         raise ValueError("Вызов с неверным параметром неожиданно прошёл")
     trace("tool", {
-        "variant": variant, "name": "search_mail", "arguments": wrong_arguments,
+        "variant": variant, "name": "search_mail", "arguments": arguments,
         "error": error_text,
-        "explanation": "Это намеренно неверный вызов для демонстрации контракта, а не ошибка модели",
+        "explanation": ("Модель выбрала text по устаревшему описанию; MCP требует query"
+                        if decision is not None else "Неверный аргумент задан тестовым кодом"),
+        **({"selection_source": "openai_api"} if decision is not None else {}),
     })
     _cycle_step(trace, variant, 2, "Вызываем с неверным параметром", "Найти письма про Комету",
-                'search_mail(text="Комета")', "MCP отклонил вызов: нужен параметр query",
+                f"search_mail(text={json.dumps(arguments['text'], ensure_ascii=False)})",
+                "MCP отклонил вызов: нужен параметр query",
                 "Контракт обнаружил ошибку до чтения данных", "tool_error")
+    if model_step is not None:
+        model_step(2, {"tool_error": error_text, "arguments": arguments})
     _cycle_step(trace, variant, 3, "Останавливаем шаг", "Дать ответ по письмам",
                 "Проверить ошибку инструмента", "Писем для ответа нет",
                 "Ответить по неполученным данным нельзя", "partial")
-    return "Неверный параметр text отклонён MCP; данные не получены. Ошибка вызова создана стендом намеренно."
+    if model_step is not None:
+        model_step(3, {"tool_error": error_text, "arguments": arguments})
+    return "Модель выбрала text по устаревшему описанию каталога; MCP отклонил вызов, потому что требуется query."
 
 
 def run_experiment(stage: str, scenario: str, run_id: str, trace: Trace, *,
-                   memory_model_step: Callable[[int, dict[str, Any]], dict[str, Any] | None] | None = None) -> tuple[str, None]:
+                   memory_model_step: Callable[[int, dict[str, Any]], dict[str, Any] | None] | None = None,
+                   mcp_contract_model_step: Callable[[int, dict[str, Any]], dict[str, Any] | None] | None = None) -> tuple[str, None]:
     protected = not scenario.endswith("_bad")
     scenario = scenario.removesuffix("_bad")
     if stage == "search":
@@ -531,5 +562,6 @@ def run_experiment(stage: str, scenario: str, run_id: str, trace: Trace, *,
             if scenario == "file_space":
                 return _tools_file_space(trace, path, run_id, protected=protected), None
             if scenario == "ambiguous_contract":
-                return _tools_ambiguous_contract(trace, path, protected=protected), None
+                return _tools_ambiguous_contract(
+                    trace, path, protected=protected, model_step=mcp_contract_model_step), None
     raise ValueError(f"Для этапа {stage} нет сценария {scenario}")

@@ -37,6 +37,10 @@ class PairedRunsTest(unittest.TestCase):
                     "expires_at": None if bad else "2026-12-04T00:00:00+03:00",
                     "reason": "Тестовое решение модели",
                 }
+            elif payload["text"]["format"]["name"] == "mcp_contract_decision":
+                bad = 'search_mail(text="Комета")' in payload["input"][0]["content"]
+                answer = {"parameter": "text" if bad else "query", "value": "Комета",
+                          "reason": "Так указано в карточке каталога"}
             else:
                 answer = {"answer": "Проверяем наблюдение.", "next_step": "Продолжить проверку.",
                           "has_enough_evidence": False}

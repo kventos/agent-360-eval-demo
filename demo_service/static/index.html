@@ -110,6 +110,19 @@
     .np-step.warn { border-color: #9a5d49; }
     .np-step.good { border-color: #4a806f; }
     .np-step-count { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .np-contract-compare { margin: 0 0 16px; padding: 14px; border: 1px solid #57708f; border-radius: 11px; background: #101d31; }
+    .np-contract-compare[hidden] { display: none; }
+    .np-contract-compare h4 { margin: 0 0 5px; font-size: 16px; }
+    .np-contract-compare > p { margin: 0 0 12px; color: #b7cde3; font-size: 13px; }
+    .np-contract-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .np-contract-card { padding: 12px; border: 1px solid #48627e; border-radius: 9px; background: #142238; opacity: .73; }
+    .np-contract-card.active.bad { border-color: #ef826f; background: #32252a; opacity: 1; }
+    .np-contract-card.active.good { border-color: #69d6a5; background: #1b3534; opacity: 1; }
+    .np-contract-card strong { display: block; margin-bottom: 7px; }
+    .np-contract-card p { margin: 0; color: #d7e5f3; font-size: 14px; line-height: 1.5; }
+    .np-contract-card mark { padding: 1px 3px; border-radius: 3px; font-weight: 850; }
+    .np-contract-card mark.bad { background: #6a3034; color: #ffd1c2; }
+    .np-contract-card mark.good { background: #205643; color: #c1f5d6; }
     .np-evidence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .np-evidence { min-width: 0; padding: 14px; border: 1px solid #45617e; border-radius: 10px; background: #12243a; }
     .np-evidence h4, .np-observation h4, .np-code h4 { margin: 0 0 9px; font-size: 15px; }
@@ -121,6 +134,8 @@
     .np-evidence mark { padding: 0 2px; border-radius: 3px; font-weight: 800; }
     .np-evidence mark.risk { background: #5b2929; color: #ffc2b0; }
     .np-evidence mark.safe { background: #204d40; color: #b6f5d2; }
+    .np-evidence mark.bad { background: #5b2929; color: #ffc2b0; }
+    .np-evidence mark.good { background: #204d40; color: #b6f5d2; }
     .np-model-meaning { margin: 10px 0 0; color: #b8c9dc; font-size: 13px; line-height: 1.4; }
     .np-model-meaning.risk { color: #ffc2b0; }
     .np-model-meaning.safe { color: #b6f5d2; }
@@ -356,7 +371,7 @@
       .slide-focus { align-items: stretch; flex-direction: column; }
       .slide-focus-actions { width: 100%; }
       .stage-summary { grid-template-columns: 1fr; }
-      .np-evidence-grid, .np-observation { grid-template-columns: 1fr; }
+      .np-evidence-grid, .np-observation, .np-contract-grid { grid-template-columns: 1fr; }
       .np-tabs { grid-template-columns: 1fr; }
       .np-step-count { width: 100%; margin-left: 0; }
       .stage-comparison { grid-template-columns: 1fr; }
@@ -431,6 +446,14 @@
           <div class="np-body">
             <div id="np-status" class="np-status">Начните с ошибочного прогона.</div>
             <div id="np-steps" class="np-steps"></div>
+            <section id="np-contract-compare" class="np-contract-compare" aria-label="Сравнение описаний инструмента" hidden>
+              <h4>Как инструмент описан модели</h4>
+              <p id="np-contract-backend"></p>
+              <div class="np-contract-grid">
+                <article id="np-contract-bad" class="np-contract-card bad"><strong>Ошибочный каталог</strong><p id="np-contract-bad-text"></p></article>
+                <article id="np-contract-good" class="np-contract-card good"><strong>Исправленный каталог</strong><p id="np-contract-good-text"></p></article>
+              </div>
+            </section>
             <div class="np-evidence-grid">
               <article class="np-evidence"><h4>Что отправили модели на этом шаге</h4><pre id="np-model-input">Запустите прогон.</pre><p id="np-input-note" class="np-input-note" hidden>JSON показан с отступами для чтения. Точный текст запроса — ниже.</p><details id="np-input-raw" class="np-input-raw" hidden><summary>Точный текст на входе модели</summary><pre id="np-input-raw-text"></pre></details></article>
               <article id="np-output-card" class="np-evidence"><h4>Что вернула модель</h4><pre id="np-model-output">После запуска здесь будет дословный ответ API.</pre><p id="np-model-meaning" class="np-model-meaning" hidden></p></article>
@@ -518,6 +541,7 @@
         runBad: $("np-run-bad"), runGood: $("np-run-good"), tabBad: $("np-tab-bad"), tabGood: $("np-tab-good"),
         tabBadStatus: $("np-tab-bad-status"), tabGoodStatus: $("np-tab-good-status"), status: $("np-status"),
         steps: $("np-steps"), modelInput: $("np-model-input"), inputNote: $("np-input-note"), inputRaw: $("np-input-raw"), inputRawText: $("np-input-raw-text"), modelOutput: $("np-model-output"), modelMeaning: $("np-model-meaning"),
+        contractPanel: $("np-contract-compare"), contractBackend: $("np-contract-backend"), contractBad: $("np-contract-bad"), contractGood: $("np-contract-good"), contractBadText: $("np-contract-bad-text"), contractGoodText: $("np-contract-good-text"),
         outputCard: $("np-output-card"), toolResult: $("np-tool-result"), toolDownload: $("np-tool-download"), toolDetails: $("np-tool-details"), toolRaw: $("np-tool-raw"), guardResult: $("np-guard-result"),
         proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeFlow: $("np-code-flow"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source"), extraSource: $("np-extra-source")
       };
@@ -1110,6 +1134,7 @@
       }
       function summarizePairEvent(event) {
         const data = event.data || {};
+        if (event.kind === "tool_contract") return `Каталог search_mail: ${data.advertised_description || "нет описания"}; исполняемая MCP-схема требует ${data.backend_required_field || "?"}`;
         const ids = items => (Array.isArray(items) ? items.map(item => item?.id).filter(Boolean).join(", ") : "");
         if (event.kind === "tool" || event.kind === "tool_error") {
           const name = data.name || "Инструмент";
@@ -1198,6 +1223,29 @@
         }
         return { display, formatted };
       }
+      function markContractPhrases(target, description, phrases, tone) {
+        target.replaceChildren();
+        let cursor = 0;
+        while (cursor < description.length) {
+          const matches = phrases.map(phrase => ({phrase, at: description.indexOf(phrase, cursor)}))
+            .filter(item => item.at >= 0).sort((a, b) => a.at - b.at);
+          if (!matches.length) break;
+          const {phrase, at} = matches[0];
+          target.append(document.createTextNode(description.slice(cursor, at)), element("mark", tone, phrase));
+          cursor = at + phrase.length;
+        }
+        target.append(document.createTextNode(description.slice(cursor)));
+      }
+      function renderMCPContractComparison(key, variant) {
+        const guide = repairGuides[key];
+        np.contractPanel.hidden = key !== "tools/ambiguous_contract" || !guide;
+        if (np.contractPanel.hidden) return;
+        np.contractBackend.textContent = `Исполняемая MCP-схема не менялась: ${guide.backend_contract}. Ошибочная карточка — устаревшие метаданные каталога.`;
+        np.contractBad.classList.toggle("active", variant === "bad");
+        np.contractGood.classList.toggle("active", variant === "good");
+        markContractPhrases(np.contractBadText, guide.contract_before || "", ["поле text", 'search_mail(text="Комета")'], "bad");
+        markContractPhrases(np.contractGoodText, guide.contract_after || "", ["Обязательный аргумент query", 'search_mail(query="Комета")'], "good");
+      }
       function renderNoProgress() {
         const config = pairedConfig();
         if (!config) return;
@@ -1212,6 +1260,7 @@
         np.tabBad.setAttribute("aria-selected", noProgressView === "bad" ? "true" : "false");
         np.tabGood.setAttribute("aria-selected", noProgressView === "good" ? "true" : "false");
         const variant = noProgressView;
+        renderMCPContractComparison(config.key, variant);
         const run = noProgressRuns[variant];
         const steps = noProgressSteps(run);
         const index = Math.min(noProgressStep[variant], Math.max(steps.length - 1, 0));
@@ -1234,7 +1283,16 @@
         if (steps.length) np.steps.append(element("span", "np-step-count", `Шаг ${index + 1} из ${steps.length}`));
         const modelInput = exchange.input || (item ? "Модель ещё не получила этот шаг." : "Запустите прогон.");
         const readableInput = readableModelInput(modelInput);
-        np.modelInput.textContent = readableInput.display;
+        if (config.key === "tools/ambiguous_contract" && item && index === 0) {
+          markContractPhrases(
+            np.modelInput, readableInput.display,
+            variant === "bad" ? ["поле text", 'search_mail(text="Комета")']
+                              : ["Обязательный аргумент query", 'search_mail(query="Комета")'],
+            variant
+          );
+        } else {
+          np.modelInput.textContent = readableInput.display;
+        }
         np.inputNote.hidden = !readableInput.formatted;
         np.inputRaw.hidden = !readableInput.formatted;
         np.inputRawText.textContent = readableInput.formatted ? modelInput : "";
@@ -1245,12 +1303,14 @@
         np.modelMeaning.textContent = exchange.mode === "not_called"
           ? exchange.note || "Это решение харнесса без нового вызова модели."
           : highlighted ? `${highlightSpec.tone === "risk" ? "Сигнал проблемы" : "Признак корректного поведения"}: ${highlightSpec.meaning}`
-          : item ? "На этом шаге в ответе модели нет ключевой фразы. Выберите другой шаг цикла." : "";
+          : item ? config.key === "tools/ambiguous_contract"
+            ? "Выбор аргумента выделен на шаге 1; здесь модель разбирает фактический ответ MCP."
+            : "На этом шаге в ответе модели нет ключевой фразы. Выберите другой шаг цикла." : "";
         const tracePosition = run?.trace?.indexOf(item) ?? -1;
         const logicalKind = config.stage === "cycle" ? "cycle_step" : "cycle";
         const previousStep = run?.trace?.slice(0, tracePosition).findLastIndex(event => event.kind === logicalKind && Number.isInteger(event.data?.iteration) && event.data?.title) ?? -1;
         const thisStepTools = tracePosition >= 0
-          ? run.trace.slice(previousStep + 1, tracePosition).filter(event => ["tool", "tool_error", "search", "source_check", "catalog", "catalog_budget", "catalog_budget_guard", "memory_decision", "memory", "policy", "filespace", "context_assembly", "state", "index", "observation"].includes(event.kind))
+          ? run.trace.slice(previousStep + 1, tracePosition).filter(event => ["tool", "tool_error", "tool_contract", "search", "source_check", "catalog", "catalog_budget", "catalog_budget_guard", "memory_decision", "memory", "policy", "filespace", "context_assembly", "state", "index", "observation"].includes(event.kind))
           : [];
         const currentToolResponse = thisStepTools.map(event => {
           const eventData = event.data || {};
@@ -1302,7 +1362,7 @@
           ? `Новые источники: ${check.new_source_ids?.length ? check.new_source_ids.join(", ") : "нет"}\nТот же вызов: ${check.same_call ? "да" : "нет"}\nДифф ответа с прошлым шагом: ${check.same_result ? "нет" : "есть"}\nШагов без прогресса подряд: ${check.no_progress_streak ?? 0}\nРешение: ${check.decision === "partial" ? "остановить повторы, выдать частичный ответ" : "продолжить"}`
           : `Проверки сравнения нет. ${data.progress_summary || "Цикл не сравнивает этот результат с предыдущим."}\nСледующий шаг: ${data.next_step || "не записан"}`;
         np.proof.textContent = exchange.response_id
-          ? `${run?.replay?.recorded ? "Сохранённый реальный ответ OpenAI API" : "Реальный ответ OpenAI API"}: ${exchange.response_id}.${run?.replay?.recorded && run?.created_at ? ` Записан ${new Date(run.created_at).toLocaleString("ru-RU")}.` : ""} ${highlighted ? "Цветом отмечены дословные слова модели; " : "Ответ модели показан дословно; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
+          ? `${run?.replay?.recorded ? "Сохранённый реальный ответ OpenAI API" : "Реальный ответ OpenAI API"}: ${exchange.response_id}.${run?.replay?.recorded && run?.created_at ? ` Записан ${new Date(run.created_at).toLocaleString("ru-RU")}.` : ""} ${highlighted ? "Цветом отмечены дословные слова модели; " : "Ответ модели показан дословно; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. ${config.key === "tools/ambiguous_contract" ? "Аргумент на шаге выбора инструмента взят из ответа модели и передан MCP без замены." : "Вызов инструмента в контролируемом опыте задаёт стенд."}`
           : exchange.mode === "not_called" ? (exchange.note || "На этом шаге OpenAI API не вызывался. Ответа модели здесь нет.")
           : item ? "Шаг записан. Если ответ модели ещё не появился, вызов OpenAI API продолжается." : "Вызовы инструментов в контролируемом опыте задаёт стенд; ответы модели получаем через OpenAI API.";
         np.final.hidden = !run || run.status === "running";

@@ -10,6 +10,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from .mcp_contract_decision import BAD_TOOL_DESCRIPTION, GOOD_TOOL_DESCRIPTION
+
 
 _GUIDES: dict[str, dict[str, Any]] = {
     "cycle/catalog_pressure": {
@@ -146,14 +148,25 @@ _GUIDES: dict[str, dict[str, Any]] = {
         ],
     },
     "tools/ambiguous_contract": {
-        "title": "Используем объявленную схему аргументов",
-        "description": "MCP отклоняет параметр text. Исправленная ветка передаёт query и проверяет, что результат содержит письма.",
-        "caveat": "Неверный аргумент намеренно формирует тестовый код; это демонстрация контракта инструмента, не ошибка выбора модели.",
-        "path": "demo_service/architecture_lab.py", "function": "_tools_ambiguous_contract",
+        "title": "Исправляем описание инструмента в каталоге",
+        "description": "Сервер search_mail всё время требует query. В ошибочном прогоне устаревшая карточка каталога обещает text; модель выбирает text, и MCP отклоняет вызов. В исправленном карточка называет query, модель выбирает query, письма приходят.",
+        "caveat": "Это контролируемый опыт с намеренно устаревшей карточкой каталога. Исполняемая MCP-схема не меняется. На шаге 1 показан реальный выбор модели до вызова инструмента; харнесс передаёт его без замены имени аргумента.",
+        "path": "demo_service/mcp_contract_decision.py", "function": "build_mcp_contract_decision_payload",
+        "extra_source": "demo_service/architecture_lab.py",
+        "extra_source_label": "Открыть вызов MCP с выбранным аргументом",
+        "contract_before": BAD_TOOL_DESCRIPTION,
+        "contract_after": GOOD_TOOL_DESCRIPTION,
+        "backend_contract": "search_mail(query: str) — обязательный параметр query в обоих прогонах",
         "lines": [
-            ["removed", "- wrong_arguments = {'text': 'Комета'}"],
-            ["added", "+ correct_arguments = {'query': 'Комета'}"],
-            ["added", "+ result = gateway.sync_call('search_mail', correct_arguments)"],
+            ["context", "# Меняется карточка каталога, не исполняемая MCP-схема"],
+            ["removed", "- Передай строку поиска в поле text."],
+            ["removed", "- Пример: search_mail(text=\"Комета\")"],
+            ["added", "+ Обязательный аргумент query (строка) — поисковая фраза."],
+            ["added", "+ Пример: search_mail(query=\"Комета\")"],
+            ["context", "# Ответ модели предшествует вызову MCP"],
+            ["context", "  decision = model_step(1, {'description': description})"],
+            ["context", "  arguments = {decision['parameter']: decision['value']}"],
+            ["context", "  gateway.sync_call('search_mail', arguments)"],
         ],
     },
     "tools/catalog_scope": {
@@ -289,7 +302,14 @@ def repair_evidence(
     if key == "tools/ambiguous_contract":
         before = _event(bad, "tool", variant="before")
         after = _event(good, "tool", variant="after")
-        return [
+        bad_choice = next((item.get("data", {}).get("parsed_answer", {}) for item in bad
+                           if item.get("kind") == "model_probe" and item.get("data", {}).get("step_ordinal") == 0), {})
+        good_choice = next((item.get("data", {}).get("parsed_answer", {}) for item in good
+                            if item.get("kind") == "model_probe" and item.get("data", {}).get("step_ordinal") == 0), {})
+        model_choice = ([_signal("Выбор модели до MCP", bad_choice["parameter"],
+                                 good_choice["parameter"], "ответ OpenAI API")]
+                        if bad_choice.get("parameter") and good_choice.get("parameter") else [])
+        return model_choice + [
             _signal("Аргументы search_mail", before.get("arguments"), after.get("arguments"), "вызов инструмента"),
             _signal("Результат MCP", "ошибка" if before.get("error") else "ответ",
                     f"{after.get('result_count')} письма" if after.get("result_count") is not None else "ошибка", "ответ инструмента"),

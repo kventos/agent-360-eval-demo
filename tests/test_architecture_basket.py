@@ -63,6 +63,9 @@ class ArchitectureBasketTests(unittest.TestCase):
                     "expires_at": "2026-12-04T00:00:00+03:00",
                     "reason": "Дата относится к одному проекту",
                 }
+            elif payload["text"]["format"]["name"] == "mcp_contract_decision":
+                answer = {"parameter": "query", "value": "Комета",
+                          "reason": "Каталог требует query"}
             else:
                 answer = {
                     "answer": "Финальная дата — 3 декабря 2026 года [f-kometa-large], версия 4." if enough else "Недостаточно данных.",
