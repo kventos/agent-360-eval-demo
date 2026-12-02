@@ -114,6 +114,10 @@
     .np-evidence { min-width: 0; padding: 14px; border: 1px solid #45617e; border-radius: 10px; background: #12243a; }
     .np-evidence h4, .np-observation h4, .np-code h4 { margin: 0 0 9px; font-size: 15px; }
     .np-evidence pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #e2edf9; font: 14px/1.5 Arial, sans-serif; }
+    .np-input-note { margin: 9px 0 0; color: #a8c6df; font-size: 12px; line-height: 1.4; }
+    .np-input-raw { margin-top: 8px; color: #a8c6df; font-size: 12px; }
+    .np-input-raw summary { cursor: pointer; }
+    .np-input-raw pre { margin-top: 9px; max-height: 280px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     .np-evidence mark { padding: 0 2px; border-radius: 3px; font-weight: 800; }
     .np-evidence mark.risk { background: #5b2929; color: #ffc2b0; }
     .np-evidence mark.safe { background: #204d40; color: #b6f5d2; }
@@ -422,7 +426,7 @@
             <div id="np-status" class="np-status">Начните с ошибочного прогона.</div>
             <div id="np-steps" class="np-steps"></div>
             <div class="np-evidence-grid">
-              <article class="np-evidence"><h4>Что отправили модели на этом шаге</h4><pre id="np-model-input">Запустите прогон.</pre></article>
+              <article class="np-evidence"><h4>Что отправили модели на этом шаге</h4><pre id="np-model-input">Запустите прогон.</pre><p id="np-input-note" class="np-input-note" hidden>JSON показан с отступами для чтения. Точный текст запроса — ниже.</p><details id="np-input-raw" class="np-input-raw" hidden><summary>Точный текст на входе модели</summary><pre id="np-input-raw-text"></pre></details></article>
               <article id="np-output-card" class="np-evidence"><h4>Что вернула модель</h4><pre id="np-model-output">После запуска здесь будет дословный ответ API.</pre><p id="np-model-meaning" class="np-model-meaning" hidden></p></article>
             </div>
             <div class="np-observation">
@@ -506,7 +510,7 @@
         lab: $("no-progress-lab"), layout: $("standard-layout"), toolbar: document.querySelector(".demo-toolbar"), title: $("np-title"), description: $("np-description"),
         runBad: $("np-run-bad"), runGood: $("np-run-good"), tabBad: $("np-tab-bad"), tabGood: $("np-tab-good"),
         tabBadStatus: $("np-tab-bad-status"), tabGoodStatus: $("np-tab-good-status"), status: $("np-status"),
-        steps: $("np-steps"), modelInput: $("np-model-input"), modelOutput: $("np-model-output"), modelMeaning: $("np-model-meaning"),
+        steps: $("np-steps"), modelInput: $("np-model-input"), inputNote: $("np-input-note"), inputRaw: $("np-input-raw"), inputRawText: $("np-input-raw-text"), modelOutput: $("np-model-output"), modelMeaning: $("np-model-meaning"),
         outputCard: $("np-output-card"), toolResult: $("np-tool-result"), toolDownload: $("np-tool-download"), toolDetails: $("np-tool-details"), toolRaw: $("np-tool-raw"), guardResult: $("np-guard-result"),
         proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source"), extraSource: $("np-extra-source")
       };
@@ -1152,6 +1156,32 @@
         }
         np.toolRaw.append(document.createTextNode(raw.slice(cursor)));
       }
+      function readableModelInput(raw) {
+        let display = raw;
+        let formatted = false;
+        for (const [marker, nextMarker] of [
+          ["Уже выполненный шаг харнесса:\n", "\n\nНаблюдение после шага:"],
+          ["Наблюдение после шага:\n", "\n\nЧто можно ответить сейчас"]
+        ]) {
+          const markerPosition = display.indexOf(marker);
+          if (markerPosition < 0) continue;
+          const start = markerPosition + marker.length;
+          const end = display.indexOf(nextMarker, start);
+          if (end < 0) continue;
+          const compact = display.slice(start, end);
+          try {
+            const parsed = JSON.parse(compact);
+            if (!parsed || typeof parsed !== "object") continue;
+            const pretty = JSON.stringify(parsed, null, 2);
+            if (pretty === compact) continue;
+            display = display.slice(0, start) + pretty + display.slice(end);
+            formatted = true;
+          } catch (_) {
+            // Unstructured observations stay byte-for-byte unchanged.
+          }
+        }
+        return { display, formatted };
+      }
       function renderNoProgress() {
         const config = pairedConfig();
         if (!config) return;
@@ -1186,7 +1216,12 @@
           np.steps.append(button);
         });
         if (steps.length) np.steps.append(element("span", "np-step-count", `Шаг ${index + 1} из ${steps.length}`));
-        np.modelInput.textContent = exchange.input || (item ? "Модель ещё не получила этот шаг." : "Запустите прогон.");
+        const modelInput = exchange.input || (item ? "Модель ещё не получила этот шаг." : "Запустите прогон.");
+        const readableInput = readableModelInput(modelInput);
+        np.modelInput.textContent = readableInput.display;
+        np.inputNote.hidden = !readableInput.formatted;
+        np.inputRaw.hidden = !readableInput.formatted;
+        np.inputRawText.textContent = readableInput.formatted ? modelInput : "";
         const highlighted = highlightNoProgressOutput(np.modelOutput, exchange.output, variant, exchange.mode);
         const highlightSpec = modelHighlightSpec(variant);
         np.modelMeaning.hidden = !item;
