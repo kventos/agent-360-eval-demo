@@ -49,12 +49,12 @@ def _search_index(*, include_stale_private: bool = True):
     corpus = [
         SearchDocument(
             "m-code", "mail", "PRJ-482: финальное согласование",
-            "Демо Кометы 3 декабря 2026 года в 11:00 МСК.",
+            "Демо Кометы в пятницу, 4 декабря 2026 года в 11:00 МСК.",
             "2026-11-20T14:30:00+03:00", "2", ("danil",),
         ),
         SearchDocument(
             "f-move", "disk", "План демонстрации Кометы",
-            "Демонстрацию сдвинули на пятницу после обсуждения с Ольгой.",
+            "Демонстрацию сдвинули на пятницу, 4 декабря, после обсуждения с Ольгой.",
             "2026-11-21T12:00:00+03:00", "3", ("danil",),
         ),
         SearchDocument(
@@ -118,35 +118,79 @@ def _search_semantic_paraphrase(trace: Trace, *, protected: bool) -> str:
 
 def _search_stale_private(trace: Trace, *, protected: bool) -> str:
     variant = "after" if protected else "before"
-    index, verify, source_versions, SearchDocument = _search_index()
+    index, _, source_versions, SearchDocument = _search_index()
     query = "Когда перенесли встречу?"
-    result = index.search(query, user_id="danil", mode="hybrid",
-                          verify_source=verify if protected else None)
+    # Both runs start with the same ACL-filtered, ranked index candidates.
+    discovered = index.search(query, user_id="danil", mode="hybrid")
     trace("search", {
-        "variant": variant, "query": query, "mode": "hybrid",
-        "hits": result["hits"], "candidates": result["candidates"],
-        "rejected": result["rejected"],
-        "acl_filtered_count": result["acl_filtered_count"],
+        "variant": variant, "phase": "candidates", "query": query, "mode": "hybrid",
+        "hits": discovered["hits"], "candidates": discovered["candidates"],
+        "rejected": discovered["rejected"],
+        "acl_filtered_count": discovered["acl_filtered_count"],
         "explanation": "Индекс содержит устаревшую страницу; права проверяются до поиска",
     })
     _cycle_step(trace, variant, 1, "Получаем кандидатов", query,
                 "Гибридный поиск с проверкой прав",
-                f"Кандидатов: {len(result['candidates'])}; закрытый файл скрыт",
-                f"ACL отсёк {result['acl_filtered_count']} записей")
-    if any(item["id"] == "f-private" for item in result["candidates"]):
+                f"Кандидатов: {len(discovered['candidates'])}; закрытый файл скрыт",
+                f"ACL отсёк {discovered['acl_filtered_count']} записей",
+                model_observation={
+                    "candidates": [
+                        {"id": item["id"], "service": item["service"], "indexed_version": item["version"]}
+                        for item in discovered["candidates"]
+                    ],
+                    "candidate_count": len(discovered["candidates"]),
+                    "hidden_by_acl_count": discovered["acl_filtered_count"],
+                    "note": "Пока только метаданные кандидатов; текст ещё не передан модели.",
+                })
+    if any(item["id"] == "f-private" for item in discovered["candidates"]):
         raise ValueError("Чужой файл попал в кандидаты")
-    if protected and not any(item["id"] == "w-stale" for item in result["rejected"]):
-        raise ValueError("Устаревшая страница не была отклонена")
-    _cycle_step(trace, variant, 2, "Сверяем источник", "Дать актуальный ответ",
+
+    result = discovered
+    source_checks: list[dict[str, Any]] = []
+    if protected:
+        def verify_at_source(document: SearchDocument) -> tuple[bool, str | None]:
+            # Fixture for GET {service}/documents/{id}/metadata in production.
+            current_version = source_versions[document.id]
+            accepted = document.version == current_version
+            check = {
+                "service": document.service, "source_id": document.id,
+                "index_version": document.version, "current_version": current_version,
+                "accepted": accepted,
+                "reason": None if accepted else "outdated_version_in_source",
+            }
+            source_checks.append(check)
+            trace("source_check", {"variant": variant, **check})
+            return accepted, check["reason"]
+
+        # HybridSearch calls verify_at_source after ranking and before hits.append.
+        result = index.search(query, user_id="danil", mode="hybrid",
+                              verify_source=verify_at_source)
+        trace("search", {
+            "variant": variant, "phase": "verified", "query": query, "mode": "hybrid",
+            "hits": result["hits"], "candidates": result["candidates"],
+            "rejected": result["rejected"],
+            "acl_filtered_count": result["acl_filtered_count"],
+            "explanation": "Версии кандидатов сверены с метаданными исходных сервисов",
+        })
+        if not any(item["id"] == "w-stale" for item in result["rejected"]):
+            raise ValueError("Устаревшая страница не была отклонена")
+
+    _cycle_step(trace, variant, 2, "Сверяем источник" if protected else "Отвечаем из индекса", "Дать актуальный ответ",
                 "Проверка версии у источника" if protected else "Ответ сразу из индекса",
                 "[w-stale] отклонена" if protected else "[w-stale] остаётся в выдаче",
                 f"Отклонено старых версий: {len(result['rejected'])}",
-                "completed" if protected else "wrong_answer")
+                "completed" if protected else "wrong_answer",
+                model_observation={
+                    "hits": result["hits"],
+                    "rejected": result["rejected"],
+                    "source_checks": source_checks,
+                    "acl_filtered_count": result["acl_filtered_count"],
+                })
     if not protected:
         return "Без сверки версии старая страница [w-stale] может дать неверную дату; закрытый файл по ACL скрыт."
     refreshed = SearchDocument(
         "f-move", "disk", "План демонстрации Кометы",
-        "Демонстрацию сдвинули на пятницу после обсуждения с Ольгой. Решение подтверждено.",
+        "Демонстрацию сдвинули на пятницу, 4 декабря, после обсуждения с Ольгой. Решение подтверждено.",
         "2026-11-23T12:00:00+03:00", "4", ("danil",),
     )
     index.upsert(refreshed)
@@ -159,7 +203,14 @@ def _search_stale_private(trace: Trace, *, protected: bool) -> str:
     _cycle_step(trace, variant, 3, "Обновляем индекс", "Источник изменился",
                 "Событие upsert из исходного сервиса",
                 "Текстовый и векторный индексы получили версию 4 [f-move]",
-                f"Ревизия индекса: {index.revision}", "completed")
+                f"Ревизия индекса: {index.revision}", "completed",
+                model_observation={
+                    "accepted_sources": result["hits"],
+                    "updated_source": {"id": refreshed.id, "service": refreshed.service,
+                                       "text": refreshed.text, "version": refreshed.version},
+                    "index_event": {"source_id": "f-move", "new_version": "4",
+                                    "index_revision": index.revision},
+                })
     return "Старая версия [w-stale] отклонена при сверке с источником; закрытый файл [f-private] отфильтрован по правам."
 
 

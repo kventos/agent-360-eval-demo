@@ -798,7 +798,7 @@ class AgentRuntime:
         observable_kinds = {
             "tool", "tool_error", "search", "observation", "catalog",
             "catalog_budget", "catalog_budget_guard", "context_assembly",
-            "filespace", "memory", "policy", "state", "index",
+            "filespace", "memory", "policy", "state", "index", "source_check",
         }
         model = OpenAIResponses()
         step_ordinal = 0
@@ -869,7 +869,7 @@ class AgentRuntime:
             # These are actual tool/search observations captured before the
             # logical step. The expected answer is excluded; the fixed run
             # includes the guard decision that was already computed.
-            prior_result: Any = observations
+            prior_result: Any = step.get("model_observation", observations)
             if progress_comparison and scenario == "wiki_unavailable":
                 # The guard runs after the tool response. Its decision is part
                 # of the protected agent's next model input, not a model claim.

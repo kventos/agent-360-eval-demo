@@ -145,7 +145,13 @@
     .np-code p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
     .np-code a { color: #9ed5ff; }
     .np-code a + a { margin-left: 18px; }
-    .np-code pre { margin: 0; overflow-x: auto; color: #b9eccb; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .np-code pre { margin: 0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #b9eccb; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .np-code-flow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 12px 0 16px; }
+    .np-code-flow[hidden] { display: none; }
+    .np-code-flow article { padding: 10px 12px; border: 1px solid #536985; border-radius: 9px; background: #122035; }
+    .np-code-flow strong { display: block; margin-bottom: 4px; color: #e7f1ff; }
+    .np-code-flow span { color: #b4c6dc; font-size: 13px; }
+    @media (max-width: 640px) { .np-code-flow { grid-template-columns: 1fr; } }
     .np-code .added { display: block; padding: 0 8px; background: #163d32; }
     .np-code .removed { display: block; padding: 0 8px; background: #3d242c; color: #ffafb6; }
     .np-code .context { display: block; padding: 5px 8px; color: #94a6bf; }
@@ -438,6 +444,7 @@
             <div id="np-code" class="np-code" hidden>
               <h4 id="np-code-title">Что изменили в коде</h4>
               <p id="np-code-description"></p>
+              <div id="np-code-flow" class="np-code-flow" hidden></div>
               <pre id="np-code-lines"></pre>
               <div id="np-repair-evidence" class="np-repair-evidence" aria-label="Результат до и после исправления" hidden></div>
       <p id="np-code-caveat" class="np-code-caveat" hidden></p>
@@ -512,7 +519,7 @@
         tabBadStatus: $("np-tab-bad-status"), tabGoodStatus: $("np-tab-good-status"), status: $("np-status"),
         steps: $("np-steps"), modelInput: $("np-model-input"), inputNote: $("np-input-note"), inputRaw: $("np-input-raw"), inputRawText: $("np-input-raw-text"), modelOutput: $("np-model-output"), modelMeaning: $("np-model-meaning"),
         outputCard: $("np-output-card"), toolResult: $("np-tool-result"), toolDownload: $("np-tool-download"), toolDetails: $("np-tool-details"), toolRaw: $("np-tool-raw"), guardResult: $("np-guard-result"),
-        proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source"), extraSource: $("np-extra-source")
+        proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeFlow: $("np-code-flow"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source"), extraSource: $("np-extra-source")
       };
       const noProgressRuns = { bad: null, good: null };
       const noProgressStep = { bad: 0, good: 0 };
@@ -1064,6 +1071,13 @@
         if (np.code.hidden) return;
         np.codeTitle.textContent = guide.title || "Что изменили в коде";
         np.codeDescription.textContent = `${guide.description || ""}${guide.function ? ` Место: ${guide.function}().` : ""} Сокращённое сравнение исполняемых веток, не история коммитов.`;
+        np.codeFlow.hidden = !Array.isArray(guide.flow) || !guide.flow.length;
+        np.codeFlow.replaceChildren();
+        (guide.flow || []).forEach(([title, detail]) => {
+          const card = element("article");
+          card.append(element("strong", "", title), element("span", "", detail));
+          np.codeFlow.append(card);
+        });
         np.source.href = `https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/${guide.path}`;
         np.extraSource.hidden = !guide.extra_source;
         if (guide.extra_source) {
@@ -1105,6 +1119,7 @@
           return `${name}: ${data.result?.id ? `получен [${data.result.id}]` : data.result?.content_characters ? `${data.result.content_characters} символов` : "ответ получен"}`;
         }
         if (event.kind === "search") return `${data.mode === "hybrid" ? "Гибридный поиск" : "BM25"} «${data.query || ""}»: ${data.hits?.length ?? 0} результатов${ids(data.hits) ? ` [${ids(data.hits)}]` : ""}${ids(data.rejected) ? `; устаревшие: [${ids(data.rejected)}]` : ""}${data.acl_filtered_count ? `; по правам скрыто: ${data.acl_filtered_count}` : ""}`;
+        if (event.kind === "source_check") return `Метаданные ${data.service || "источника"} [${data.source_id || "?"}]: индекс v${data.index_version || "?"}, источник v${data.current_version || "?"} → ${data.accepted ? "принят" : "отклонён"}`;
         if (event.kind === "catalog") return `Каталог: ${data.count ?? data.method_count ?? data.tool_names?.length ?? "?"} методов${data.description_characters ? `, ${data.description_characters} символов описаний` : ""}`;
         if (event.kind === "catalog_budget") return `Схемы: ≈${data.estimated_tokens ?? "?"} токенов; запас: ≈${data.headroom_tokens ?? "?"}`;
         if (event.kind === "catalog_budget_guard") return `Проверка бюджета: ${data.reason || data.decision}`;
@@ -1234,7 +1249,7 @@
         const logicalKind = config.stage === "cycle" ? "cycle_step" : "cycle";
         const previousStep = run?.trace?.slice(0, tracePosition).findLastIndex(event => event.kind === logicalKind && Number.isInteger(event.data?.iteration) && event.data?.title) ?? -1;
         const thisStepTools = tracePosition >= 0
-          ? run.trace.slice(previousStep + 1, tracePosition).filter(event => ["tool", "tool_error", "search", "catalog", "catalog_budget", "catalog_budget_guard", "memory", "policy", "filespace", "context_assembly", "state", "index", "observation"].includes(event.kind))
+          ? run.trace.slice(previousStep + 1, tracePosition).filter(event => ["tool", "tool_error", "search", "source_check", "catalog", "catalog_budget", "catalog_budget_guard", "memory", "policy", "filespace", "context_assembly", "state", "index", "observation"].includes(event.kind))
           : [];
         const currentToolResponse = thisStepTools.map(event => {
           const eventData = event.data || {};

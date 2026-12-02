@@ -42,7 +42,9 @@ class SplitExperimentTests(unittest.TestCase):
     def test_stale_private_checks_source_and_acl(self):
         bad = self.run_scenario("search", "stale_private", bad=True)
         fixed = self.run_scenario("search", "stale_private", bad=False)
-        before, after = self.event(bad, "search"), self.event(fixed, "search")
+        before = self.event(bad, "search")
+        after = next(data for kind, data in fixed
+                     if kind == "search" and data.get("phase") == "verified")
         self.assertIn("w-stale", {item["id"] for item in before["hits"]})
         self.assertIn("w-stale", {item["id"] for item in after["rejected"]})
         self.assertNotIn("f-private", {item["id"] for item in after["hits"]})

@@ -16,6 +16,68 @@ from demo_service.runtime import AgentRuntime, OpenAIResponses
 
 
 class ModelProbeTest(unittest.TestCase):
+    def test_stale_search_verifies_source_between_steps_without_leaking_old_text(self) -> None:
+        sent_contexts = []
+
+        def fake_send(_client, payload):
+            sent_contexts.append(payload["input"][0]["content"])
+            answer = {
+                "answer": "Проверю найденные источники.",
+                "next_step": "Сверить версию перед ответом.",
+                "has_enough_evidence": False,
+            }
+            return {
+                "id": f"search-test-{len(sent_contexts)}",
+                "output": [{"type": "message", "content": [{
+                    "type": "output_text", "text": json.dumps(answer, ensure_ascii=False),
+                }]}],
+            }
+
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = AgentRuntime(Path(directory) / "world.sqlite3")
+            runtime.reset()
+            runs = {}
+            with patch.object(OpenAIResponses, "__init__", return_value=None), patch.object(
+                OpenAIResponses, "send", autospec=True, side_effect=fake_send,
+            ):
+                for variant, scenario in (("bad", "stale_private_bad"), ("good", "stale_private")):
+                    sent_contexts.clear()
+                    run = runtime.create_run(
+                        "Когда перенесли встречу?", provider="cloud",
+                        stage="search", scenario=scenario,
+                    )
+                    self.assertEqual(run["status"], "completed", run.get("error"))
+                    runs[variant] = (run, list(sent_contexts))
+
+        bad, bad_contexts = runs["bad"]
+        good, good_contexts = runs["good"]
+        old_text = "В раннем решении встреча была назначена на 2 декабря"
+        self.assertIn(old_text, bad_contexts[-1])
+        self.assertTrue(all(old_text not in content for content in good_contexts))
+
+        bad_search = next(event["data"] for event in bad["trace"]
+                          if event["kind"] == "search" and event["data"].get("variant") == "before")
+        good_search = next(event["data"] for event in good["trace"]
+                           if event["kind"] == "search" and event["data"].get("phase") == "verified")
+        self.assertIn("w-stale", {hit["id"] for hit in bad_search["hits"]})
+        self.assertNotIn("w-stale", {hit["id"] for hit in good_search["hits"]})
+        self.assertIn("w-stale", {item["id"] for item in good_search["rejected"]})
+
+        trace = good["trace"]
+        first_step = next(i for i, event in enumerate(trace)
+                          if event["kind"] == "cycle" and event["data"].get("iteration") == 1)
+        second_step = next(i for i, event in enumerate(trace)
+                           if event["kind"] == "cycle" and event["data"].get("iteration") == 2)
+        checks = [(i, event["data"]) for i, event in enumerate(trace)
+                  if event["kind"] == "source_check" and event["data"].get("source_id") == "w-stale"]
+        self.assertEqual(len(checks), 1)
+        check_position, check = checks[0]
+        self.assertLess(first_step, check_position)
+        self.assertLess(check_position, second_step)
+        self.assertEqual((check["index_version"], check["current_version"], check["accepted"]),
+                         ("1", "2", False))
+        self.assertFalse(any(event["kind"] == "source_check" for event in bad["trace"]))
+
     def test_large_file_before_and_after_receive_only_the_selected_context(self) -> None:
         full_file = ("Черновое обсуждение и варианты даты.\n" * 950) + (
             "Финальное решение: 3 декабря 2026 года в 11:00 МСК."

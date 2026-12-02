@@ -197,7 +197,8 @@ def _search_semantic_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
 
 def _search_stale_case(runtime: Any, run: dict[str, Any]) -> dict[str, Any]:
     before = _event(_bad_run("search", "stale_private"), "search", "before")
-    after = _event(run, "search", "after")
+    after = next((item["data"] for item in run["trace"]
+                  if item["kind"] == "search" and item["data"].get("phase") == "verified"), {})
     index = _event(run, "index")
     checks = {
         "Старая Вики видна до сверки версии": any(hit["id"] == "w-stale" for hit in before.get("hits", [])),
