@@ -61,12 +61,16 @@ class RepairGuidesTest(unittest.TestCase):
                                 / f"repair-test-{scenario}-{variant}.txt"
                             )
                     evidence = repair_evidence(key, traces["bad"], traces["good"])
-                    self.assertEqual(len(evidence), 2)
+                    self.assertEqual(len(evidence), 3 if key == "search/stale_private" else 2)
                     for signal in evidence:
                         self.assertTrue(signal["label"] and signal["source"])
                         self.assertIsNotNone(signal["bad"])
                         self.assertIsNotNone(signal["good"])
-                        self.assertNotEqual(signal["bad"], signal["good"])
+                        if key == "search/stale_private" and signal["label"] == "Закрытых файлов отсечено по правам":
+                            self.assertEqual(signal["bad"], signal["good"])
+                            self.assertEqual(signal["bad"], 1)
+                        else:
+                            self.assertNotEqual(signal["bad"], signal["good"])
                         json.dumps(signal, ensure_ascii=False)
         finally:
             for path in saved:

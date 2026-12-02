@@ -51,14 +51,29 @@ _GUIDES: dict[str, dict[str, Any]] = {
         ],
     },
     "search/stale_private": {
-        "title": "Проверяем права и версию перед ответом",
-        "description": "Индекс может хранить устаревшую страницу. Исправленная ветка сверяет версию с источником; чужой файл отсекается по правам в обоих прогонах.",
-        "caveat": "Фильтр прав работает в обеих ветках. Изменение касается проверки версии перед использованием результата.",
+        "title": "Сверяем версию кандидата перед ответом",
+        "description": "В индексе страница [w-stale] имеет версию 1, а у источника уже версия 2. Закрытый файл [f-private] отсекается по правам до поиска в обоих прогонах. Исправление стоит после ранжирования: перед передачей результата модели сверяем версию каждого кандидата и исключаем устаревший.",
+        "caveat": "В стенде актуальные версии имитирует словарь source_versions; живого запроса к сервису здесь нет. Права проверяются по данным индекса в обеих ветках. Обновление самого индекса на следующем шаге — отдельный механизм.",
         "path": "demo_service/architecture_lab.py", "function": "_search_stale_private",
+        "extra_source": "demo_service/retrieval.py",
+        "extra_source_label": "Открыть фильтрацию кандидатов",
         "lines": [
-            ["removed", "- verify_source = None  # ответ сразу из индекса"],
-            ["added", "+ verify_source = verify  # сравнить версию с источником"],
-            ["context", "  index.search(query, user_id='danil', mode='hybrid', verify_source=verify_source)"],
+            ["context", "# HybridSearch.search(): ACL до BM25 и векторного поиска — без изменений"],
+            ["context", "  visible = [doc for doc in self._documents.values()"],
+            ["context", "             if not doc.deleted and user_id in doc.allowed_users]"],
+            ["context", "# _search_index(): индекс [w-stale] version='1', source_versions['w-stale']='2'"],
+            ["context", "# _search_stale_private(): здесь включаем проверку"],
+            ["removed", "- result = index.search(query, user_id='danil', mode='hybrid', verify_source=None)"],
+            ["added", "+ result = index.search(query, user_id='danil', mode='hybrid', verify_source=verify)"],
+            ["context", "# _search_index().verify(): активированная проверка кандидата"],
+            ["context", "  if doc.version != source_versions[doc.id]:"],
+            ["context", "      return False, 'outdated_version_in_source'"],
+            ["context", "# HybridSearch.search(): после ранжирования, до hits.append(candidate)"],
+            ["context", "  accepted, reason = verify_source(doc)"],
+            ["context", "  if not accepted:"],
+            ["context", "      rejected.append({'id': doc.id, 'reason': reason or 'source_rejected'})"],
+            ["context", "      continue"],
+            ["context", "  hits.append(candidate)"],
         ],
     },
     "trust/conflicting_dates": {
@@ -206,9 +221,11 @@ def repair_evidence(
     if key == "search/stale_private":
         before = _event(bad, "search", variant="before")
         after = _event(good, "search", variant="after")
+        present = lambda event: "да" if any(x.get("id") == "w-stale" for x in event.get("hits", [])) else "нет"
         return [
-            _signal("Устаревшая Вики в ответе поиска", any(x.get("id") == "w-stale" for x in before.get("hits", [])),
-                    any(x.get("id") == "w-stale" for x in after.get("hits", [])), "ответ поиска"),
+            _signal("Закрытых файлов отсечено по правам", before.get("acl_filtered_count"),
+                    after.get("acl_filtered_count"), "фильтр ACL до поиска"),
+            _signal("Устаревшая Вики [w-stale] в результатах", present(before), present(after), "ответ поиска"),
             _signal("Отклонено старых версий", len(before.get("rejected", [])), len(after.get("rejected", [])), "ответ поиска"),
         ]
     if key == "trust/conflicting_dates":

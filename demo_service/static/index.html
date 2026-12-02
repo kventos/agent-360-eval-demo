@@ -135,6 +135,7 @@
     .np-code[hidden] { display: none; }
     .np-code p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
     .np-code a { color: #9ed5ff; }
+    .np-code a + a { margin-left: 18px; }
     .np-code pre { margin: 0; overflow-x: auto; color: #b9eccb; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     .np-code .added { display: block; padding: 0 8px; background: #163d32; }
     .np-code .removed { display: block; padding: 0 8px; background: #3d242c; color: #ffafb6; }
@@ -142,10 +143,12 @@
     .np-repair-evidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; }
     .np-repair-evidence[hidden] { display: none; }
     .np-repair-evidence article { padding: 12px 14px; border: 1px solid #536985; border-radius: 9px; background: #122035; }
+    .np-repair-evidence article:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .np-repair-evidence strong { display: block; margin-bottom: 5px; font-size: 13px; }
     .np-repair-evidence .values { display: grid; gap: 4px; font-size: 13px; }
     .np-repair-evidence .bad { color: #ffb6a1; }
     .np-repair-evidence .good { color: #a8f4cd; }
+    .np-repair-evidence .same { color: #b9d1ea; }
     .np-repair-evidence small { display: block; margin-top: 7px; color: #a4b7ce; font-size: 12px; }
     .np-code-caveat { margin-top: 12px; color: #f0cba6; font-size: 13px; }
     .stage-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 16px; }
@@ -428,8 +431,8 @@
               <p id="np-code-description"></p>
               <pre id="np-code-lines"></pre>
               <div id="np-repair-evidence" class="np-repair-evidence" aria-label="Результат до и после исправления" hidden></div>
-              <p id="np-code-caveat" class="np-code-caveat" hidden></p>
-              <p><a id="np-source" href="https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/demo_service/cycle_problems.py#L41-L73" target="_blank" rel="noopener noreferrer">Открыть исходный код на GitHub</a></p>
+      <p id="np-code-caveat" class="np-code-caveat" hidden></p>
+      <p><a id="np-source" href="https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/demo_service/cycle_problems.py#L41-L73" target="_blank" rel="noopener noreferrer">Открыть исходный код на GitHub</a><a id="np-extra-source" href="#" target="_blank" rel="noopener noreferrer" hidden></a></p>
             </div>
           </div>
         </section>
@@ -500,7 +503,7 @@
         tabBadStatus: $("np-tab-bad-status"), tabGoodStatus: $("np-tab-good-status"), status: $("np-status"),
         steps: $("np-steps"), modelInput: $("np-model-input"), modelOutput: $("np-model-output"), modelMeaning: $("np-model-meaning"),
         outputCard: $("np-output-card"), toolResult: $("np-tool-result"), toolDownload: $("np-tool-download"), toolDetails: $("np-tool-details"), toolRaw: $("np-tool-raw"), guardResult: $("np-guard-result"),
-        proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source")
+        proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source"), extraSource: $("np-extra-source")
       };
       const noProgressRuns = { bad: null, good: null };
       const noProgressStep = { bad: 0, good: 0 };
@@ -1053,6 +1056,11 @@
         np.codeTitle.textContent = guide.title || "Что изменили в коде";
         np.codeDescription.textContent = `${guide.description || ""}${guide.function ? ` Место: ${guide.function}().` : ""} Сокращённое сравнение исполняемых веток, не история коммитов.`;
         np.source.href = `https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/${guide.path}`;
+        np.extraSource.hidden = !guide.extra_source;
+        if (guide.extra_source) {
+          np.extraSource.href = `https://github.com/kventos/agent-360-eval-demo/blob/architecture-lab-v2/${guide.extra_source}`;
+          np.extraSource.textContent = guide.extra_source_label || "Открыть вторую часть кода";
+        }
         np.codeLines.replaceChildren();
         (guide.lines || []).forEach(([kind, line]) => np.codeLines.append(element("span", kind, line)));
         const wikiEvidence = key === "cycle/wiki_unavailable" && noProgressRuns.good?.status === "completed" ? [
@@ -1065,7 +1073,11 @@
         if (Array.isArray(evidence)) evidence.forEach(row => {
           const card = element("article", "");
           const values = element("div", "values");
-          values.append(element("span", "bad", `До: ${text(row.bad)}`), element("span", "good", `После: ${text(row.good)}`));
+          if (JSON.stringify(row.bad) === JSON.stringify(row.good)) {
+            values.append(element("span", "same", `В обоих прогонах: ${text(row.bad)}`));
+          } else {
+            values.append(element("span", "bad", `До: ${text(row.bad)}`), element("span", "good", `После: ${text(row.good)}`));
+          }
           card.append(element("strong", "", row.label), values, element("small", "", `Источник: ${row.source || "трейс прогона"}`));
           np.repairEvidence.append(card);
         });
