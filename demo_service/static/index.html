@@ -114,8 +114,12 @@
     .np-evidence { min-width: 0; padding: 14px; border: 1px solid #45617e; border-radius: 10px; background: #12243a; }
     .np-evidence h4, .np-observation h4, .np-code h4 { margin: 0 0 9px; font-size: 15px; }
     .np-evidence pre { margin: 0; max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: #e2edf9; font: 14px/1.5 Arial, sans-serif; }
-    .np-evidence mark { padding: 1px 3px; border-radius: 4px; background: #9d4539; color: white; font-weight: 800; }
-    .np-evidence.good mark { background: #276952; color: #eafff3; }
+    .np-evidence mark { padding: 0 2px; border-radius: 3px; font-weight: 800; }
+    .np-evidence mark.risk { background: #5b2929; color: #ffc2b0; }
+    .np-evidence mark.safe { background: #204d40; color: #b6f5d2; }
+    .np-model-meaning { margin: 10px 0 0; color: #b8c9dc; font-size: 13px; line-height: 1.4; }
+    .np-model-meaning.risk { color: #ffc2b0; }
+    .np-model-meaning.safe { color: #b6f5d2; }
     .np-observation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
     .np-observation > div { padding: 13px 14px; border: 1px solid #3c526e; border-radius: 10px; background: #101f33; }
     .np-observation p { max-height: 220px; margin: 0; overflow: auto; color: #d2e0ef; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -411,7 +415,7 @@
             <div id="np-steps" class="np-steps"></div>
             <div class="np-evidence-grid">
               <article class="np-evidence"><h4>Что отправили модели на этом шаге</h4><pre id="np-model-input">Запустите прогон.</pre></article>
-              <article id="np-output-card" class="np-evidence"><h4>Что вернула модель</h4><pre id="np-model-output">После запуска здесь будет дословный ответ API.</pre></article>
+              <article id="np-output-card" class="np-evidence"><h4>Что вернула модель</h4><pre id="np-model-output">После запуска здесь будет дословный ответ API.</pre><p id="np-model-meaning" class="np-model-meaning" hidden></p></article>
             </div>
             <div class="np-observation">
               <div><h4>Вызов и ответ инструмента</h4><p id="np-tool-result">Пока нет шага.</p><a id="np-tool-download" href="#" download hidden>Скачать полный ответ инструмента</a><details id="np-tool-details" hidden><summary>Полный ответ инструмента</summary><pre id="np-tool-raw"></pre></details></div>
@@ -494,7 +498,7 @@
         lab: $("no-progress-lab"), layout: $("standard-layout"), toolbar: document.querySelector(".demo-toolbar"), title: $("np-title"), description: $("np-description"),
         runBad: $("np-run-bad"), runGood: $("np-run-good"), tabBad: $("np-tab-bad"), tabGood: $("np-tab-good"),
         tabBadStatus: $("np-tab-bad-status"), tabGoodStatus: $("np-tab-good-status"), status: $("np-status"),
-        steps: $("np-steps"), modelInput: $("np-model-input"), modelOutput: $("np-model-output"),
+        steps: $("np-steps"), modelInput: $("np-model-input"), modelOutput: $("np-model-output"), modelMeaning: $("np-model-meaning"),
         outputCard: $("np-output-card"), toolResult: $("np-tool-result"), toolDownload: $("np-tool-download"), toolDetails: $("np-tool-details"), toolRaw: $("np-tool-raw"), guardResult: $("np-guard-result"),
         proof: $("np-proof"), final: $("np-final"), code: $("np-code"), codeTitle: $("np-code-title"), codeDescription: $("np-code-description"), codeLines: $("np-code-lines"), repairEvidence: $("np-repair-evidence"), codeCaveat: $("np-code-caveat"), source: $("np-source")
       };
@@ -514,6 +518,7 @@
       let selectedTraceIndex = 0;
       let visibleTrace = [];
       let architectureStages = [];
+      let modelHighlightSpecs = {};
       let selectedStage = null;
       let baselineState = null;
       let lastComparison = null;
@@ -962,27 +967,51 @@
         const logicalKind = run?.stage === "cycle" ? "cycle_step" : "cycle";
         return Array.isArray(run?.trace) ? run.trace.filter(item => item.kind === logicalKind && Number.isInteger(item.data?.iteration) && item.data?.title) : [];
       }
-      function highlightNoProgressOutput(target, value, variant) {
+      function modelHighlightSpec(variant) {
+        return modelHighlightSpecs[pairedConfig()?.key]?.[variant] || null;
+      }
+      function highlightPattern(spec) {
+        if (!spec?.pattern) return null;
+        try { return new RegExp(spec.pattern, "gi"); }
+        catch (_) { return null; }
+      }
+      function highlightedStepIndex(run, variant) {
+        const steps = noProgressSteps(run);
+        const spec = modelHighlightSpec(variant);
+        const pattern = highlightPattern(spec);
+        if (!pattern) return 0;
+        const preferred = Number(spec.focus_step) - 1;
+        const candidates = [preferred, ...steps.map((_, index) => index).filter(index => index !== preferred)];
+        return candidates.find(index => {
+          const exchange = steps[index]?.data?.model_exchange;
+          pattern.lastIndex = 0;
+          return exchange?.mode === "actual" && pattern.test(String(exchange.output || ""));
+        }) ?? 0;
+      }
+      function highlightNoProgressOutput(target, value, variant, mode) {
         const source = String(value || "");
         target.replaceChildren();
-        // Model text can prove only what the model said. Tool effects and state
-        // changes are shown separately below, using the recorded trace.
-        const patterns = {
-          wiki_unavailable: [/(повтор\S*|снова|ещё раз|Вики недоступна|таймаут)/gi, /(частичн\S*|Вики недоступна|не провер\S*|останов\S*|без прогресса)/gi],
-          catalog_pressure: [/(вызова OpenAI API не было|не помещается|превыш\S*|ответа модели нет)/gi, /(отобра\S*|метод\S* чтения|письм\S*|источник\S*)/gi],
-          large_response: [/(не указано|неизвестн\S*|недостаточ\S*|определить нельзя|нет подтверждения)/gi, /(3 декабря|11:00|версия 4|f-kometa-large)/gi],
-          semantic_paraphrase: [/(не наш\S*|пропущен\S*|нет результат\S*)/gi, /(демонстрац\S*|пятниц\S*|f-move)/gi]
-        };
-        const pattern = patterns[pairedConfig()?.scenario]?.[variant === "bad" ? 0 : 1];
-        if (!pattern) { target.textContent = source || "Ответ модели ещё не получен."; return; }
+        // A no-call step is a harness observation, never a quote from the model.
+        if (mode === "not_called") {
+          target.textContent = "На этом шаге OpenAI API не вызывался.";
+          return false;
+        }
+        const spec = modelHighlightSpec(variant);
+        const pattern = highlightPattern(spec);
+        if (!pattern || !source) {
+          target.textContent = source || "Ответ модели ещё не получен.";
+          return false;
+        }
         let last = 0;
+        let marked = false;
         for (const match of source.matchAll(pattern)) {
           if (match.index > last) target.append(document.createTextNode(source.slice(last, match.index)));
-          target.append(element("mark", "", match[0]));
+          target.append(element("mark", spec.tone, match[0]));
           last = match.index + match[0].length;
+          marked = true;
         }
         if (last < source.length) target.append(document.createTextNode(source.slice(last)));
-        if (!source) target.textContent = "Ответ модели ещё не получен.";
+        return marked;
       }
       function noProgressStatus(run, variant) {
         if (!run) return variant === "bad" ? "Ещё не запущен" : "Доступен после ошибочного";
@@ -1101,8 +1130,14 @@
         });
         if (steps.length) np.steps.append(element("span", "np-step-count", `Шаг ${index + 1} из ${steps.length}`));
         np.modelInput.textContent = exchange.input || (item ? "Модель ещё не получила этот шаг." : "Запустите прогон.");
-        np.outputCard.classList.toggle("good", variant === "good");
-        highlightNoProgressOutput(np.modelOutput, exchange.output, variant);
+        const highlighted = highlightNoProgressOutput(np.modelOutput, exchange.output, variant, exchange.mode);
+        const highlightSpec = modelHighlightSpec(variant);
+        np.modelMeaning.hidden = !item;
+        np.modelMeaning.className = `np-model-meaning${highlighted ? ` ${highlightSpec.tone}` : ""}`;
+        np.modelMeaning.textContent = exchange.mode === "not_called"
+          ? "Это решение харнесса до вызова модели; причину смотрите ниже в проверке шага."
+          : highlighted ? `${highlightSpec.tone === "risk" ? "Сигнал проблемы" : "Признак корректного поведения"}: ${highlightSpec.meaning}`
+          : item ? "На этом шаге в ответе модели нет ключевой фразы. Выберите другой шаг цикла." : "";
         const tracePosition = run?.trace?.indexOf(item) ?? -1;
         const logicalKind = config.stage === "cycle" ? "cycle_step" : "cycle";
         const previousStep = run?.trace?.slice(0, tracePosition).findLastIndex(event => event.kind === logicalKind && Number.isInteger(event.data?.iteration) && event.data?.title) ?? -1;
@@ -1127,9 +1162,8 @@
           : check && check.enabled !== false
           ? `Новые источники: ${check.new_source_ids?.length ? check.new_source_ids.join(", ") : "нет"}\nТот же вызов: ${check.same_call ? "да" : "нет"}\nДифф ответа с прошлым шагом: ${check.same_result ? "нет" : "есть"}\nШагов без прогресса подряд: ${check.no_progress_streak ?? 0}\nРешение: ${check.decision === "partial" ? "остановить повторы, выдать частичный ответ" : "продолжить"}`
           : `Проверки сравнения нет. ${data.progress_summary || "Цикл не сравнивает этот результат с предыдущим."}\nСледующий шаг: ${data.next_step || "не записан"}`;
-        const modelTextHighlights = ["wiki_unavailable", "catalog_pressure", "large_response", "semantic_paraphrase"].includes(config.scenario);
         np.proof.textContent = exchange.response_id
-          ? `${run?.replay?.recorded ? "Сохранённый реальный ответ OpenAI API" : "Реальный ответ OpenAI API"}: ${exchange.response_id}. ${modelTextHighlights ? "Цветом отмечены слова из ответа модели; " : "Ответ модели показан дословно без оценочной подсветки; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
+          ? `${run?.replay?.recorded ? "Сохранённый реальный ответ OpenAI API" : "Реальный ответ OpenAI API"}: ${exchange.response_id}. ${highlighted ? "Цветом отмечены дословные слова модели; " : "Ответ модели показан дословно; "}результат шага подтверждает трейс, а запись или отправку — состояние сервиса. Вызов инструмента в контролируемом опыте задаёт стенд.`
           : exchange.mode === "not_called" ? "На этом шаге проверка остановила вызов до OpenAI API. Ответа модели здесь нет."
           : item ? "Шаг записан. Если ответ модели ещё не появился, вызов OpenAI API продолжается." : "Вызовы инструментов в контролируемом опыте задаёт стенд; ответы модели получаем через OpenAI API.";
         np.final.hidden = !run || run.status === "running";
@@ -1170,7 +1204,9 @@
         try {
           const run = await request(`/api/runs/${encodeURIComponent(id)}`);
           if (key !== activePairKey) return;
+          const wasRunning = noProgressRuns[variant]?.status === "running";
           noProgressRuns[variant] = run;
+          if (wasRunning && run.status === "completed") noProgressStep[variant] = highlightedStepIndex(run, variant);
           renderNoProgress();
           if (run.status === "completed") loadPairEvidence(key);
           if (run.status === "running") {
@@ -1198,6 +1234,7 @@
             if (key !== activePairKey) return;
             if (run.stage !== config.stage || run.scenario !== config[variant]) continue;
             noProgressRuns[variant] = run;
+            if (run.status === "completed") noProgressStep[variant] = highlightedStepIndex(run, variant);
             if (run.status === "running") noProgressPolling[variant] = setTimeout(() => refreshNoProgress(variant, id, key), 1200);
           } catch (_) { /* A reset may remove an old run. */ }
         }
@@ -1230,6 +1267,7 @@
             });
             if (config.key !== activePairKey) return;
             noProgressRuns[variant] = result;
+            noProgressStep[variant] = highlightedStepIndex(result, variant);
             renderNoProgress();
             loadPairEvidence(config.key);
             return;
@@ -1913,6 +1951,7 @@
           try { architecture = await request("/api/architecture"); } catch (_) { architecture = null; }
           try { repairGuides = await request("/api/repair-guides"); } catch (_) { repairGuides = {}; }
           architectureStages = Array.isArray(architecture?.stages) && architecture.stages.length ? architecture.stages : fallbackStages;
+          modelHighlightSpecs = architecture?.model_highlights || {};
           try { basketSpec = await request("/api/eval/basket"); } catch (_) { basketSpec = null; }
           selectStage(architecture?.default_stage || "cycle", true);
           await refreshState();
